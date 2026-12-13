@@ -1,0 +1,7 @@
+<Project>
+  <!-- Copie este arquivo para Directory.Build.props.user (ignorado pelo Git) e ajuste o caminho da sua pasta KSP_Dev -->
+  <PropertyGroup>
+    <KspDir>PATH_TO_YOUR_KSP_INSTALL</KspDir>
+  </PropertyGroup>
+</Project>
+

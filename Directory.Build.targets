@@ -1,0 +1,30 @@
+<Project>
+  <!-- Deploy automatico das DLLs compiladas para <KspDir>\GameData\KSPCopilot\<KspDeploySubdir> -->
+  <Target Name="DeployToKspGameData"
+          AfterTargets="Build"
+          Condition="'$(KspDeploySubdir)' != '' And Exists('$(KspGameDataDir)')">
+    <PropertyGroup>
+      <_DeployDest>$(KspGameDataDir)\KSPCopilot\$(KspDeploySubdir)</_DeployDest>
+    </PropertyGroup>
+
+    <MakeDir Directories="$(_DeployDest)" />
+    <Copy SourceFiles="$(TargetPath)"
+          DestinationFolder="$(_DeployDest)"
+          SkipUnchangedFiles="true" />
+
+    <!-- Quando o Core e implantado, leva junto KSPCopilot.Math.dll -->
+    <Copy Condition="'$(KspDeploySubdir)' == 'Core' And Exists('$(TargetDir)KSPCopilot.Math.dll')"
+          SourceFiles="$(TargetDir)KSPCopilot.Math.dll"
+          DestinationFolder="$(_DeployDest)"
+          SkipUnchangedFiles="true" />
+
+    <Message Importance="High" Text="[KSPCopilot] Deployed $(TargetFileName) -> $(_DeployDest)" />
+  </Target>
+
+  <Target Name="WarnMissingKspGameData"
+          AfterTargets="Build"
+          Condition="'$(KspDeploySubdir)' != '' And !Exists('$(KspGameDataDir)')">
+    <Message Importance="High" Text="[KSPCopilot] Deploy pulado: '$(KspGameDataDir)' nao encontrado." />
+  </Target>
+</Project>
+

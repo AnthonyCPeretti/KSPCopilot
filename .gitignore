@@ -1,0 +1,28 @@
+# Build outputs
+bin/
+obj/
+out/
+
+# User-specific build paths (KSP_Dev local path)
+Directory.Build.props.user
+*.csproj.user
+*.sln.docstates
+*.suo
+*.user
+
+# IDE / Editors
+.vs/
+.idea/
+*.swp
+*~
+
+# Test results & logs
+TestResults/
+*.trx
+*.log
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+

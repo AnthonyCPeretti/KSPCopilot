@@ -1,0 +1,26 @@
+<Project>
+  <!-- Importa configuracao local ignorada pelo Git (caminho do KSP_Dev nesta maquina) -->
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.props.user"
+          Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.props.user')" />
+
+  <PropertyGroup>
+    <!-- Fallback padrao caso Directory.Build.props.user ainda nao exista -->
+    <KspDir Condition="'$(KspDir)' == '' And '$(KSP_DIR)' != ''">$(KSP_DIR)</KspDir>
+    <KspManagedDir>$(KspDir)\KSP_x64_Data\Managed</KspManagedDir>
+    <KspGameDataDir>$(KspDir)\GameData</KspGameDataDir>
+
+    <!-- Configuracao comum para KSP 1.12.x (.NET Framework 4.7.2 / Unity 2019.4) -->
+    <LangVersion>7.3</LangVersion>
+    <Deterministic>true</Deterministic>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <Company>KSPCopilot</Company>
+    <Product>KSPCopilot</Product>
+    <DebugType>portable</DebugType>
+  </PropertyGroup>
+
+  <!-- Permite compilar net472 usando apenas o .NET SDK sem precisar do Developer Pack 4.7.2 -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
+
