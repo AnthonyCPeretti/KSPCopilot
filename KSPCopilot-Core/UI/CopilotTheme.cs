@@ -38,6 +38,7 @@ namespace KSPCopilot.Core.UI
         public static GUIStyle BadgeRedStyle { get; private set; }
         public static GUIStyle BadgeGrayStyle { get; private set; }
         public static GUIStyle WarningBannerStyle { get; private set; }
+        public static GUIStyle DangerBannerStyle { get; private set; }
 
         public static readonly Color GreenColor = new Color(0.24f, 0.86f, 0.49f, 1f);
         public static readonly Color YellowColor = new Color(0.96f, 0.78f, 0.22f, 1f);
@@ -160,6 +161,15 @@ namespace KSPCopilot.Core.UI
             };
             WarningBannerStyle.normal.background = _yellowBadgeTex;
             WarningBannerStyle.normal.textColor = new Color(1f, 0.96f, 0.82f, 1f);
+
+            DangerBannerStyle = new GUIStyle(CardStyle)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                wordWrap = true
+            };
+            DangerBannerStyle.normal.background = _redBadgeTex;
+            DangerBannerStyle.normal.textColor = Color.white;
 
             _initialized = true;
         }

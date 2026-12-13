@@ -13,7 +13,13 @@ namespace KSPCopilot.Math.Propulsion
         public double MaxThrustAtPressureKN { get; }
         public double MaxThrustVacuumKN { get; }
         public double CurrentThrustPercent { get; }
+        public double MaxMassFlowTonPerSec { get; }
+        public double OwnPropellantMassTon { get; }
+        public bool HasActiveGimbal { get; }
 
+        /// <summary>
+        /// Construtor legado de 8 argumentos (compatibilidade com testes existentes).
+        /// </summary>
         public EngineSpec(
             int engineKey,
             string partTitle,
@@ -23,6 +29,27 @@ namespace KSPCopilot.Math.Propulsion
             double maxThrustAtPressureKN,
             double maxThrustVacuumKN,
             double currentThrustPercent)
+            : this(engineKey, partTitle, stageIndex, isThrottleLocked, isEnabled,
+                   maxThrustAtPressureKN, maxThrustVacuumKN, currentThrustPercent,
+                   0.0, 0.0, false)
+        {
+        }
+
+        /// <summary>
+        /// Construtor completo com 11 argumentos incluindo fluxo de massa, massa de propelente proprio e status de gimbal.
+        /// </summary>
+        public EngineSpec(
+            int engineKey,
+            string partTitle,
+            int stageIndex,
+            bool isThrottleLocked,
+            bool isEnabled,
+            double maxThrustAtPressureKN,
+            double maxThrustVacuumKN,
+            double currentThrustPercent,
+            double maxMassFlowTonPerSec,
+            double ownPropellantMassTon,
+            bool hasActiveGimbal)
         {
             EngineKey = engineKey;
             PartTitle = partTitle ?? string.Empty;
@@ -32,6 +59,9 @@ namespace KSPCopilot.Math.Propulsion
             MaxThrustAtPressureKN = maxThrustAtPressureKN < 0.0 ? 0.0 : maxThrustAtPressureKN;
             MaxThrustVacuumKN = maxThrustVacuumKN < 0.0 ? 0.0 : maxThrustVacuumKN;
             CurrentThrustPercent = Clamp(currentThrustPercent, 0.0, 100.0);
+            MaxMassFlowTonPerSec = maxMassFlowTonPerSec < 0.0 ? 0.0 : maxMassFlowTonPerSec;
+            OwnPropellantMassTon = ownPropellantMassTon < 0.0 ? 0.0 : ownPropellantMassTon;
+            HasActiveGimbal = hasActiveGimbal;
         }
 
         public double CurrentThrustAtPressureKN

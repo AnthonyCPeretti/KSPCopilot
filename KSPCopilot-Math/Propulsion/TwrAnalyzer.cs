@@ -4,10 +4,13 @@ using System.Collections.Generic;
 namespace KSPCopilot.Math.Propulsion
 {
     /// <summary>
-    /// Analisador puro de TWR no VAB com margem conservadora e solver de Thrust Limiter SRB-first.
+    /// Analisador puro de TWR no VAB com margem conservadora, validacao de tempo de queima (SRB vs. liquido)
+    /// e solver de Thrust Limiter SRB-first.
     /// </summary>
     public static class TwrAnalyzer
     {
+        private const int OversizedLiquidFloorPercent = 25;
+
         /// <summary>
         /// Calcula gravidade local ajustada por altitude: g(h) = g0 * (R / (R + h))^2.
         /// </summary>
@@ -53,6 +56,17 @@ namespace KSPCopilot.Math.Propulsion
             IDictionary<int, double> stageMassByIndex,
             TwrConfig config)
         {
+            return Analyze(totalMassTon, gravityMs2, allEngines, stageMassByIndex, config, 0.0);
+        }
+
+        public static VabTwrReport Analyze(
+            double totalMassTon,
+            double gravityMs2,
+            IList<EngineSpec> allEngines,
+            IDictionary<int, double> stageMassByIndex,
+            TwrConfig config,
+            double launchStageLiquidPropellantTon)
+        {
             if (config == null) config = new TwrConfig();
 
             var report = new VabTwrReport
@@ -66,7 +80,7 @@ namespace KSPCopilot.Math.Propulsion
             {
                 report.Status = TwrStatus.NoEngines;
                 report.Headline = "SEM MOTORES";
-                report.Advice = "Adicione um motor ativo ao estagio de decolagem.";
+                report.Advice = "Adicione um motor ativo ao estágio de decolagem.";
                 return report;
             }
 
@@ -86,7 +100,7 @@ namespace KSPCopilot.Math.Propulsion
             {
                 report.Status = TwrStatus.NoEngines;
                 report.Headline = "SEM MOTORES ATIVOS";
-                report.Advice = "Todos os motores estao desligados.";
+                report.Advice = "Todos os motores estão desligados.";
                 return report;
             }
 
@@ -119,25 +133,191 @@ namespace KSPCopilot.Math.Propulsion
             report.MaxPossibleTwr = ComputeTwr(maxThrust, totalMassTon, gravityMs2);
             report.Status = ClassifyTwr(report.CurrentTwr, launchEngines.Count, config);
 
-            PopulateDiagnostics(report, config);
-            report.Suggestion = ComputeSrbFirstSuggestion(launchEngines, totalMassTon, gravityMs2, config);
+            PopulateDiagnostics(report);
+            report.Burnout = ComputeBurnoutAnalysis(
+                launchEngines,
+                totalMassTon,
+                gravityMs2,
+                launchStageLiquidPropellantTon,
+                config);
+            report.Suggestion = ComputeSrbFirstSuggestion(
+                launchEngines,
+                totalMassTon,
+                gravityMs2,
+                config,
+                report.Burnout);
 
-            // Verifica estagios superiores (inverseStage < launchStage) em vacuo contra gravidade de Kerbin (g0)
-            // para emitir badge discreto caso algum estagio de insercao tenha TWR critico.
             AnalyzeUpperStages(report, allEngines, stageMassByIndex, launchStage, config);
 
             return report;
         }
 
-        /// <summary>
-        /// Calcula o ajuste otimo de Thrust Limiter priorizando SRBs primeiro (preservando 100% dos liquidos),
-        /// arredondando sempre para cima (Math.Ceiling) pela margem conservadora de seguranca.
-        /// </summary>
+        public static BurnoutAnalysis ComputeBurnoutAnalysis(
+            IList<EngineSpec> launchEngines,
+            double totalMassTon,
+            double gravityMs2,
+            double launchStageLiquidPropellantTon,
+            TwrConfig config)
+        {
+            var analysis = new BurnoutAnalysis();
+            if (launchEngines == null || launchEngines.Count == 0 || totalMassTon <= 0.0 || gravityMs2 <= 0.0)
+            {
+                return analysis;
+            }
+
+            if (config == null) config = new TwrConfig();
+
+            int srbCount = 0;
+            int liquidCount = 0;
+            double maxSrbBurn100 = 0.0;
+            double maxSrbBurnCurrent = 0.0;
+            double totalSrbPropMass = 0.0;
+            double totalSrbCurrentThrust = 0.0;
+            double totalLiquidMaxFlow = 0.0;
+            double totalLiquidCurrentFlow = 0.0;
+            double totalLiquidCurrentThrust = 0.0;
+            bool anySrbGimbal = false;
+            bool anyLiquidGimbal = false;
+
+            for (int i = 0; i < launchEngines.Count; i++)
+            {
+                EngineSpec e = launchEngines[i];
+                if (!e.IsEnabled) continue;
+
+                double pctFrac = e.CurrentThrustPercent / 100.0;
+
+                if (e.IsThrottleLocked)
+                {
+                    srbCount++;
+                    totalSrbCurrentThrust += e.CurrentThrustAtPressureKN;
+                    totalSrbPropMass += e.OwnPropellantMassTon;
+                    if (e.HasActiveGimbal) anySrbGimbal = true;
+
+                    if (e.MaxMassFlowTonPerSec > 0.0 && e.OwnPropellantMassTon > 0.0)
+                    {
+                        double burn100 = e.OwnPropellantMassTon / e.MaxMassFlowTonPerSec;
+                        if (burn100 > maxSrbBurn100) maxSrbBurn100 = burn100;
+
+                        if (pctFrac > 0.001)
+                        {
+                            double burnCur = burn100 / pctFrac;
+                            if (burnCur > maxSrbBurnCurrent) maxSrbBurnCurrent = burnCur;
+                        }
+                    }
+                }
+                else
+                {
+                    liquidCount++;
+                    totalLiquidCurrentThrust += e.CurrentThrustAtPressureKN;
+                    totalLiquidMaxFlow += e.MaxMassFlowTonPerSec;
+                    totalLiquidCurrentFlow += e.MaxMassFlowTonPerSec * pctFrac;
+                    if (e.HasActiveGimbal) anyLiquidGimbal = true;
+                }
+            }
+
+            analysis.HasMixedStage = srbCount > 0 && liquidCount > 0;
+            analysis.SrbBurnTimeAt100Sec = maxSrbBurn100;
+            analysis.SrbBurnTimeSec = maxSrbBurnCurrent;
+
+            if (launchStageLiquidPropellantTon > 0.0 && totalLiquidMaxFlow > 0.0)
+            {
+                analysis.LiquidBurnTimeAt100Sec = launchStageLiquidPropellantTon / totalLiquidMaxFlow;
+            }
+
+            if (launchStageLiquidPropellantTon > 0.0 && totalLiquidCurrentFlow > 0.0)
+            {
+                analysis.LiquidBurnTimeSec = launchStageLiquidPropellantTon / totalLiquidCurrentFlow;
+            }
+
+            if (!analysis.HasMixedStage || analysis.SrbBurnTimeSec <= 0.0 || analysis.LiquidBurnTimeSec <= 0.0)
+            {
+                return analysis;
+            }
+
+            if (analysis.SrbBurnTimeSec > analysis.LiquidBurnTimeSec + 1.0)
+            {
+                // Cenario critico: combustivel liquido acaba enquanto os SRBs ainda estao queimando.
+                analysis.LiquidRunsOutBeforeSrb = true;
+                double tFirst = analysis.LiquidBurnTimeSec;
+
+                double srbBurned = 0.0;
+                for (int i = 0; i < launchEngines.Count; i++)
+                {
+                    EngineSpec e = launchEngines[i];
+                    if (!e.IsEnabled || !e.IsThrottleLocked) continue;
+
+                    double flowCur = e.MaxMassFlowTonPerSec * (e.CurrentThrustPercent / 100.0);
+                    double burned = flowCur * tFirst;
+                    if (burned > e.OwnPropellantMassTon) burned = e.OwnPropellantMassTon;
+                    srbBurned += burned;
+                }
+
+                double remainingMass = totalMassTon - launchStageLiquidPropellantTon - srbBurned;
+                if (remainingMass < 0.01) remainingMass = 0.01;
+
+                analysis.RemainingTwrAfterFirstBurnout = ComputeTwr(totalSrbCurrentThrust, remainingMass, gravityMs2);
+                analysis.RemainingGroupLosesGimbal = !anySrbGimbal;
+
+                analysis.WarningHeadline = analysis.RemainingGroupLosesGimbal
+                    ? "RISCO DE QUEDA E PERDA DE CONTROLE"
+                    : "LÍQUIDO ACABA ANTES DOS SRBs";
+
+                string gimbalNote = analysis.RemainingGroupLosesGimbal ? " sem gimbal" : string.Empty;
+                analysis.WarningDetail = string.Format(
+                    "Líquido acaba em ~{0:F0}s enquanto SRBs queimam por ~{1:F0}s (restaria TWR {2:F2}{3}).",
+                    analysis.LiquidBurnTimeSec,
+                    analysis.SrbBurnTimeSec,
+                    analysis.RemainingTwrAfterFirstBurnout,
+                    gimbalNote);
+            }
+            else
+            {
+                // Cenario saudavel: SRBs acabam antes ou junto do liquido. Confere TWR pos-descarte.
+                double tFirst = analysis.SrbBurnTimeSec;
+                double liquidBurned = totalLiquidCurrentFlow * tFirst;
+                if (liquidBurned > launchStageLiquidPropellantTon) liquidBurned = launchStageLiquidPropellantTon;
+
+                double remainingMass = totalMassTon - totalSrbPropMass - liquidBurned;
+                if (remainingMass < 0.01) remainingMass = 0.01;
+
+                analysis.RemainingTwrAfterFirstBurnout = ComputeTwr(totalLiquidCurrentThrust, remainingMass, gravityMs2);
+                analysis.RemainingGroupLosesGimbal = !anyLiquidGimbal;
+
+                if (analysis.RemainingTwrAfterFirstBurnout > 0.0 &&
+                    analysis.RemainingTwrAfterFirstBurnout < config.MinPostSrbLiquidTwr)
+                {
+                    analysis.PostSrbLiquidTwrLow = true;
+                    analysis.WarningHeadline = "TWR PÓS-SRB BAIXO";
+                    analysis.WarningDetail = string.Format(
+                        "Após os SRBs (~{0:F0}s), o motor líquido sozinho fica com TWR {1:F2} (< {2:F2}).",
+                        analysis.SrbBurnTimeSec,
+                        analysis.RemainingTwrAfterFirstBurnout,
+                        config.MinPostSrbLiquidTwr);
+                }
+            }
+
+            return analysis;
+        }
+
         public static LimiterSuggestion ComputeSrbFirstSuggestion(
             IList<EngineSpec> launchEngines,
             double totalMassTon,
             double gravityMs2,
             TwrConfig config)
+        {
+            return ComputeSrbFirstSuggestion(launchEngines, totalMassTon, gravityMs2, config, null);
+        }
+
+        /// <summary>
+        /// Calcula o ajuste otimo de Thrust Limiter priorizando SRBs primeiro (preservando 100% dos liquidos),
+        /// respeitando t_SRB &lt;= t_Liq em estagios mistos e arredondando para cima pela margem conservadora.
+        /// </summary>
+        public static LimiterSuggestion ComputeSrbFirstSuggestion(
+            IList<EngineSpec> launchEngines,
+            double totalMassTon,
+            double gravityMs2,
+            TwrConfig config,
+            BurnoutAnalysis burnout)
         {
             var result = new LimiterSuggestion();
             if (launchEngines == null || launchEngines.Count == 0 || totalMassTon <= 0.0 || gravityMs2 <= 0.0)
@@ -184,17 +364,25 @@ namespace KSPCopilot.Math.Propulsion
             double targetTwr = config.EffectiveTargetTwr;
             double requiredThrust = targetTwr * totalMassTon * gravityMs2;
 
+            int minSrbPct = ClampInt((int)System.Math.Ceiling(config.MinSrbLimiterPercent), 5, 100);
+            int minLiqPct = ClampInt((int)System.Math.Ceiling(config.MinLiquidLimiterPercent), 5, 100);
+
             int srbTargetPct = 100;
             int liquidTargetPct = 100;
 
+            bool hasBurnTimeConstraint =
+                burnout != null &&
+                burnout.HasMixedStage &&
+                burnout.SrbBurnTimeAt100Sec > 0.0 &&
+                burnout.LiquidBurnTimeAt100Sec > 0.0;
+
             if (totalMaxThrust <= requiredThrust)
             {
-                // Mesmo a 100% nao ultrapassa o alvo: se o jogador tiver limitado demais antes, sugere restaurar 100%.
                 if (!anyLimitedBelowMax)
                 {
                     result.HasSuggestion = false;
                     result.PredictedTwr = ComputeTwr(totalMaxThrust, totalMassTon, gravityMs2);
-                    result.Summary = "Empuxo maximo abaixo do alvo — adicione empuxo ou reduza massa.";
+                    result.Summary = "Empuxo máximo abaixo do alvo — adicione empuxo ou reduza massa.";
                     return result;
                 }
 
@@ -203,33 +391,92 @@ namespace KSPCopilot.Math.Propulsion
             }
             else if (srbCount > 0 && srbMaxThrust > 0.0)
             {
-                // Estrategia SRB-first: mantem liquidos em 100% para controle no throttle em voo.
-                double minSrbPct = ClampInt((int)System.Math.Ceiling(config.MinSrbLimiterPercent), 5, 100);
-                double srbFloorThrust = srbMaxThrust * (minSrbPct / 100.0);
-                double neededFromSrb = requiredThrust - liquidMaxThrust;
-
-                if (neededFromSrb >= srbFloorThrust)
+                if (hasBurnTimeConstraint)
                 {
-                    double rawPct = (neededFromSrb / srbMaxThrust) * 100.0;
-                    srbTargetPct = ClampInt((int)System.Math.Ceiling(rawPct), (int)minSrbPct, 100);
-                    liquidTargetPct = 100;
+                    // k = t_SRB(100%) / t_Liq(100%). Para t_SRB <= t_Liq, exige srbPct >= k * liquidPct.
+                    double k = burnout.SrbBurnTimeAt100Sec / burnout.LiquidBurnTimeAt100Sec;
+                    bool solved = false;
+
+                    if (k <= 1.0)
+                    {
+                        int syncMinSrbAt100 = ClampInt((int)System.Math.Ceiling(100.0 * k), minSrbPct, 100);
+                        double srbFloorThrust = srbMaxThrust * (syncMinSrbAt100 / 100.0);
+                        double neededFromSrb = requiredThrust - liquidMaxThrust;
+
+                        if (neededFromSrb >= srbFloorThrust)
+                        {
+                            double rawPct = (neededFromSrb / srbMaxThrust) * 100.0;
+                            srbTargetPct = ClampInt((int)System.Math.Ceiling(rawPct), syncMinSrbAt100, 100);
+                            liquidTargetPct = 100;
+                            solved = true;
+                        }
+                    }
+
+                    if (!solved)
+                    {
+                        // Escala sincronizada na fronteira t_SRB == t_Liq (srbPct = k * liquidPct)
+                        double denom = liquidMaxThrust + (k * srbMaxThrust);
+                        double rawLiq = denom > 0.0 ? (requiredThrust / denom) * 100.0 : 100.0;
+                        int candidateLiq = (int)System.Math.Ceiling(rawLiq);
+                        int candidateSrb = (int)System.Math.Ceiling(candidateLiq * k);
+
+                        if (candidateSrb < minSrbPct)
+                        {
+                            candidateSrb = minSrbPct;
+                            double neededFromLiq = requiredThrust - (srbMaxThrust * (candidateSrb / 100.0));
+                            candidateLiq = neededFromLiq > 0.0
+                                ? (int)System.Math.Ceiling((neededFromLiq / liquidMaxThrust) * 100.0)
+                                : minLiqPct;
+                        }
+
+                        bool violatesSync = (candidateSrb < candidateLiq * k - 0.5) || candidateSrb > 100;
+                        bool chokesLiquid = candidateLiq < OversizedLiquidFloorPercent;
+
+                        int clampedLiq = ClampInt(candidateLiq, minLiqPct, 100);
+                        int clampedSrb = ClampInt(candidateSrb, minSrbPct, 100);
+                        double candidateThrust = (srbMaxThrust * (clampedSrb / 100.0)) + (liquidMaxThrust * (clampedLiq / 100.0));
+                        double candidateTwr = ComputeTwr(candidateThrust, totalMassTon, gravityMs2);
+
+                        if (violatesSync || chokesLiquid || candidateTwr > config.YellowHighMax)
+                        {
+                            result.HasSuggestion = false;
+                            result.IsOversizedForLimiter = true;
+                            result.PredictedTwr = candidateTwr;
+                            result.Summary = "Estágio superdimensionado para Thrust Limiter — troque por um motor menor ou remova os SRBs (limitar mais faria o líquido acabar antes dos SRBs).";
+                            return result;
+                        }
+
+                        srbTargetPct = clampedSrb;
+                        liquidTargetPct = clampedLiq;
+                    }
                 }
                 else
                 {
-                    // Mesmo com SRBs no piso minimo ainda sobra empuxo: trava SRBs no piso e reduz liquidos.
-                    srbTargetPct = (int)minSrbPct;
-                    if (liquidCount > 0 && liquidMaxThrust > 0.0)
+                    // Sem dados de tempo de queima (ou estagio 100% SRB): logica SRB-first classica.
+                    double srbFloorThrust = srbMaxThrust * (minSrbPct / 100.0);
+                    double neededFromSrb = requiredThrust - liquidMaxThrust;
+
+                    if (neededFromSrb >= srbFloorThrust)
                     {
-                        double minLiqPct = ClampInt((int)System.Math.Ceiling(config.MinLiquidLimiterPercent), 5, 100);
-                        double neededFromLiquid = requiredThrust - srbFloorThrust;
-                        if (neededFromLiquid <= 0.0)
+                        double rawPct = (neededFromSrb / srbMaxThrust) * 100.0;
+                        srbTargetPct = ClampInt((int)System.Math.Ceiling(rawPct), minSrbPct, 100);
+                        liquidTargetPct = 100;
+                    }
+                    else
+                    {
+                        srbTargetPct = minSrbPct;
+                        if (liquidCount > 0 && liquidMaxThrust > 0.0)
                         {
-                            liquidTargetPct = (int)minLiqPct;
-                        }
-                        else
-                        {
-                            double rawLiq = (neededFromLiquid / liquidMaxThrust) * 100.0;
-                            liquidTargetPct = ClampInt((int)System.Math.Ceiling(rawLiq), (int)minLiqPct, 100);
+                            double neededFromLiquid = requiredThrust - srbFloorThrust;
+                            if (neededFromLiquid <= 0.0)
+                            {
+                                liquidTargetPct = minLiqPct;
+                            }
+                            else
+                            {
+                                double rawLiq = (neededFromLiquid / liquidMaxThrust) * 100.0;
+                                liquidTargetPct = ClampInt((int)System.Math.Ceiling(rawLiq), minLiqPct, 100);
+                            }
                         }
                     }
                 }
@@ -237,7 +484,6 @@ namespace KSPCopilot.Math.Propulsion
             else
             {
                 // Estagio 100% liquido
-                int minLiqPct = ClampInt((int)System.Math.Ceiling(config.MinLiquidLimiterPercent), 5, 100);
                 double rawLiq = (requiredThrust / liquidMaxThrust) * 100.0;
                 liquidTargetPct = ClampInt((int)System.Math.Ceiling(rawLiq), minLiqPct, 100);
             }
@@ -252,7 +498,6 @@ namespace KSPCopilot.Math.Propulsion
             result.SuggestedLiquidPercent = liquidTargetPct;
             result.PredictedTwr = ComputeTwr(predictedThrust, totalMassTon, gravityMs2);
 
-            // Checa se todos os motores ja estao dentro de +/-1% da sugestao
             bool allMatch = true;
             for (int i = 0; i < launchEngines.Count; i++)
             {
@@ -272,7 +517,7 @@ namespace KSPCopilot.Math.Propulsion
 
             if (srbCount > 0 && liquidCount > 0)
             {
-                result.Summary = string.Format("SRBs -> {0}% | Liquidos -> {1}%", srbTargetPct, liquidTargetPct);
+                result.Summary = string.Format("SRBs -> {0}% | Líquidos -> {1}%", srbTargetPct, liquidTargetPct);
             }
             else if (srbCount > 0)
             {
@@ -286,17 +531,17 @@ namespace KSPCopilot.Math.Propulsion
             return result;
         }
 
-        private static void PopulateDiagnostics(VabTwrReport report, TwrConfig config)
+        private static void PopulateDiagnostics(VabTwrReport report)
         {
             switch (report.Status)
             {
                 case TwrStatus.CannotLift:
-                    report.Headline = "NAO DECOLA";
+                    report.Headline = "NÃO DECOLA";
                     report.Advice = "TWR < 1.00 — adicione empuxo ou alivie o foguete.";
                     break;
                 case TwrStatus.RedLow:
                     report.Headline = "SUBMOTORIZADO";
-                    report.Advice = "Perda gravitacional severa na subida. Reforce o estagio 1.";
+                    report.Advice = "Perda gravitacional severa na subida. Reforce o estágio 1.";
                     break;
                 case TwrStatus.YellowLow:
                     report.Headline = "TWR BAIXO";
@@ -304,19 +549,19 @@ namespace KSPCopilot.Math.Propulsion
                     break;
                 case TwrStatus.Green:
                     report.Headline = "PONTO DOCE";
-                    report.Advice = "Equilibrio ideal entre gravidade, arrasto e margem de erro.";
+                    report.Advice = "Equilíbrio ideal entre gravidade, arrasto e margem de erro.";
                     break;
                 case TwrStatus.YellowHigh:
                     report.Headline = "TWR ALTO";
-                    report.Advice = "Risco de Max Q / arrasto elevado. Considere aplicar o limiter.";
+                    report.Advice = "Risco de Max Q / arrasto elevado. Considere ajustar o limiter.";
                     break;
                 case TwrStatus.RedHigh:
                     report.Headline = "EXCESSO DE EMPUXO";
-                    report.Advice = "Arrasto e estresse aerodinamico altos. Reduza o Thrust Limiter.";
+                    report.Advice = "Arrasto e estresse aerodinâmico altos. Reduza o empuxo ou o motor.";
                     break;
                 default:
                     report.Headline = "SEM MOTORES";
-                    report.Advice = "Adicione motores ao estagio de decolagem.";
+                    report.Advice = "Adicione motores ao estágio de decolagem.";
                     break;
             }
         }
@@ -333,7 +578,6 @@ namespace KSPCopilot.Math.Propulsion
                 return;
             }
 
-            // Agrupa empuxo em vacuo por estagio superior (inverseStage < launchStage)
             var vacuumThrustByStage = new Dictionary<int, double>();
             for (int i = 0; i < allEngines.Count; i++)
             {
@@ -345,7 +589,6 @@ namespace KSPCopilot.Math.Propulsion
                 vacuumThrustByStage[e.StageIndex] = prev + e.CurrentThrustVacuumKN;
             }
 
-            // Ordena do primeiro estagio superior para o ultimo (decrescente em inverseStage)
             var stages = new List<int>(vacuumThrustByStage.Keys);
             stages.Sort((a, b) => b.CompareTo(a));
 
@@ -375,4 +618,3 @@ namespace KSPCopilot.Math.Propulsion
         }
     }
 }
-

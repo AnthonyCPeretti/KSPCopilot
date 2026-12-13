@@ -146,6 +146,74 @@ namespace KSPCopilot.Math.Tests
             Assert.Equal(1, report.UpperStageWarnings[0].StageIndex);
             Assert.InRange(report.UpperStageWarnings[0].VacuumTwr, 0.50, 0.52);
         }
+
+        [Fact]
+        public void Analyze_MammothPlusKickbacksAt20And34_DetectsLiquidBurnoutBeforeSrbAndGimbalLoss()
+        {
+            // Cenario real do teste em voo: 95.62 t, Mammoth em 34% (tanque liquido 30 t, fluxo 1.3 t/s => ~68s),
+            // 2x Kickbacks em 20% (19.5 t cada, fluxo 0.31 t/s => ~314s cada), SRBs sem gimbal.
+            var engines = new List<EngineSpec>
+            {
+                new EngineSpec(0, "Mammoth", 3, false, true, 3746.0, 4000.0, 34.0, 1.30, 0.0, hasActiveGimbal: true),
+                new EngineSpec(1, "Kickback", 3, true, true, 594.0, 670.0, 20.0, 0.31, 19.5, hasActiveGimbal: false),
+                new EngineSpec(2, "Kickback", 3, true, true, 594.0, 670.0, 20.0, 0.31, 19.5, hasActiveGimbal: false)
+            };
+
+            VabTwrReport report = TwrAnalyzer.Analyze(95.62, KerbinG, engines, null, new TwrConfig(), launchStageLiquidPropellantTon: 30.0);
+
+            Assert.True(report.Burnout.HasMixedStage);
+            Assert.True(report.Burnout.LiquidRunsOutBeforeSrb);
+            Assert.True(report.Burnout.RemainingGroupLosesGimbal);
+            Assert.True(report.Burnout.RemainingTwrAfterFirstBurnout < 1.0);
+            Assert.False(string.IsNullOrEmpty(report.Burnout.WarningHeadline));
+            Assert.True(report.Suggestion.IsOversizedForLimiter);
+            Assert.False(report.Suggestion.HasSuggestion);
+        }
+
+        [Fact]
+        public void Analyze_WellProportionedMixedStage_RespectsDynamicBurnTimeFloorForSrbs()
+        {
+            // Foguete equilibrado: 40 t, liquido central 300 kN (tanque 24 t, fluxo 0.20 t/s => 120s a 100%),
+            // 2x SRBs 250 kN cada (9 t SolidFuel cada, fluxo 0.15 t/s => 60s a 100%).
+            // k = 60 / 120 = 0.50 -> SRB nao pode cair abaixo de 50% com liquido em 100%!
+            // Peso = 40 * 9.80665 = 392.27 kN; alvo 1.575 => F_req = 617.82 kN
+            // Needed from SRB = 617.82 - 300 = 317.82 kN / 500 kN = 63.56% -> 64% (>= 50% floor, t_SRB ~= 94s <= 120s!)
+            var engines = new List<EngineSpec>
+            {
+                new EngineSpec(0, "Mainsail", 2, false, true, 300.0, 340.0, 100.0, 0.20, 0.0, hasActiveGimbal: true),
+                new EngineSpec(1, "Thumper", 2, true, true, 250.0, 300.0, 100.0, 0.15, 9.0, hasActiveGimbal: false),
+                new EngineSpec(2, "Thumper", 2, true, true, 250.0, 300.0, 100.0, 0.15, 9.0, hasActiveGimbal: false)
+            };
+
+            VabTwrReport report = TwrAnalyzer.Analyze(40.0, KerbinG, engines, null, new TwrConfig(), launchStageLiquidPropellantTon: 24.0);
+
+            Assert.False(report.Burnout.LiquidRunsOutBeforeSrb);
+            Assert.True(report.Suggestion.HasSuggestion);
+            Assert.False(report.Suggestion.IsOversizedForLimiter);
+            Assert.Equal(64, report.Suggestion.SuggestedSrbPercent);
+            Assert.Equal(100, report.Suggestion.SuggestedLiquidPercent);
+            Assert.True(report.Suggestion.PredictedTwr >= 1.575);
+        }
+
+        [Fact]
+        public void Analyze_PostSrbBurnoutWeakLiquidEngine_EmitsPostSrbLowTwrWarning()
+        {
+            // SRBs acabam em 40s (antes do liquido de 120s), mas motor liquido central de 200 kN
+            // sobrando com ~30 t de nave fica com TWR ~= 0.68 (< 1.10) -> alerta de TWR pos-SRB baixo.
+            var engines = new List<EngineSpec>
+            {
+                new EngineSpec(0, "Swivel", 2, false, true, 200.0, 240.0, 100.0, 0.10, 0.0, hasActiveGimbal: true),
+                new EngineSpec(1, "Hammer", 2, true, true, 250.0, 300.0, 100.0, 0.15, 6.0, hasActiveGimbal: false),
+                new EngineSpec(2, "Hammer", 2, true, true, 250.0, 300.0, 100.0, 0.15, 6.0, hasActiveGimbal: false)
+            };
+
+            VabTwrReport report = TwrAnalyzer.Analyze(46.0, KerbinG, engines, null, new TwrConfig(), launchStageLiquidPropellantTon: 12.0);
+
+            Assert.False(report.Burnout.LiquidRunsOutBeforeSrb);
+            Assert.True(report.Burnout.PostSrbLiquidTwrLow);
+            Assert.False(report.Burnout.RemainingGroupLosesGimbal);
+            Assert.Equal("TWR PÓS-SRB BAIXO", report.Burnout.WarningHeadline);
+        }
     }
 }
 

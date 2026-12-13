@@ -34,7 +34,7 @@ namespace KSPCopilot.VabTrafficLight
             Action<int> onSelectAltitudePreset,
             Action<double> onTargetTwrChanged,
             Action<double> onSafetyMarginChanged)
-            : base("vab_traffic_light", "Semáforo VAB — TWR", 320f, 120f, 320f, 220f)
+            : base("vab_traffic_light", "Semáforo VAB — TWR", 320f, 120f, 326f, 100f)
         {
             _onApplySuggestion = onApplySuggestion;
             _onSelectBody = onSelectBody;
@@ -49,11 +49,12 @@ namespace KSPCopilot.VabTrafficLight
             VabTwrReport report = CurrentReport;
             if (report == null)
             {
-                GUILayout.Label("Monte um foguete no VAB para iniciar o diagnostico.", CopilotTheme.MutedLabelStyle);
+                GUILayout.Label("Monte um foguete no VAB para iniciar o diagnóstico.", CopilotTheme.MutedLabelStyle);
                 return;
             }
 
             DrawTrafficLightHeader(report);
+            DrawBurnoutWarning(report);
             DrawTelemetrySummary(report);
             DrawBodyAndAltitudeControls();
             DrawTargetAndMarginControls();
@@ -66,7 +67,6 @@ namespace KSPCopilot.VabTrafficLight
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
             GUILayout.BeginHorizontal();
 
-            // Metrica principal (TWR) com cor semafórica
             Color prevColor = GUI.contentColor;
             GUI.contentColor = GetStatusColor(report.Status);
             string twrText = report.Status == TwrStatus.NoEngines
@@ -88,6 +88,24 @@ namespace KSPCopilot.VabTrafficLight
             GUILayout.EndVertical();
         }
 
+        private void DrawBurnoutWarning(VabTwrReport report)
+        {
+            BurnoutAnalysis b = report.Burnout;
+            if (b == null || string.IsNullOrEmpty(b.WarningHeadline)) return;
+
+            GUIStyle bannerStyle = (b.LiquidRunsOutBeforeSrb || b.RemainingGroupLosesGimbal)
+                ? CopilotTheme.DangerBannerStyle
+                : CopilotTheme.WarningBannerStyle;
+
+            GUILayout.BeginVertical(bannerStyle);
+            GUILayout.Label(b.WarningHeadline, CopilotTheme.LabelStyle);
+            if (!string.IsNullOrEmpty(b.WarningDetail))
+            {
+                GUILayout.Label(b.WarningDetail, CopilotTheme.LabelStyle);
+            }
+            GUILayout.EndVertical();
+        }
+
         private void DrawTelemetrySummary(VabTwrReport report)
         {
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
@@ -100,15 +118,29 @@ namespace KSPCopilot.VabTrafficLight
 
             GUILayout.BeginHorizontal();
             string stageText = report.LaunchStageIndex >= 0
-                ? "Estagio S" + report.LaunchStageIndex + " (" + report.SrbCount + " SRB, " + report.LiquidCount + " Liq)"
-                : "Sem estagio ativo";
+                ? "Estágio S" + report.LaunchStageIndex + " (" + report.SrbCount + " SRB, " + report.LiquidCount + " Líq)"
+                : "Sem estágio ativo";
             GUILayout.Label(stageText, CopilotTheme.MutedLabelStyle);
             GUILayout.FlexibleSpace();
             if (report.Status != TwrStatus.NoEngines)
             {
-                GUILayout.Label("Max: " + report.MaxPossibleTwr.ToString("F2"), CopilotTheme.MutedLabelStyle);
+                GUILayout.Label("Máx: " + report.MaxPossibleTwr.ToString("F2"), CopilotTheme.MutedLabelStyle);
             }
             GUILayout.EndHorizontal();
+
+            BurnoutAnalysis b = report.Burnout;
+            if (b != null && b.HasMixedStage && b.SrbBurnTimeSec > 0.0 && b.LiquidBurnTimeSec > 0.0)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(
+                    string.Format("Queima: SRB ~{0:F0}s | Líq ~{1:F0}s", b.SrbBurnTimeSec, b.LiquidBurnTimeSec),
+                    CopilotTheme.MutedLabelStyle);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label(
+                    string.Format("Pós: TWR {0:F2}", b.RemainingTwrAfterFirstBurnout),
+                    CopilotTheme.MutedLabelStyle);
+                GUILayout.EndHorizontal();
+            }
 
             GUILayout.EndVertical();
         }
@@ -118,7 +150,6 @@ namespace KSPCopilot.VabTrafficLight
             GUILayout.Label("CORPO CELESTE & ALTITUDE", CopilotTheme.SectionHeaderStyle);
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
 
-            // Atalhos rapidos para corpos principais
             string activeBodyName = SelectedBody != null ? SelectedBody.bodyName : "Kerbin";
             GUILayout.BeginHorizontal();
             for (int i = 0; i < QuickBodyNames.Length; i++)
@@ -132,7 +163,6 @@ namespace KSPCopilot.VabTrafficLight
             }
             GUILayout.EndHorizontal();
 
-            // Navegacao para qualquer corpo do sistema (inclui OPM / Kopernicus)
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("<", CopilotTheme.ButtonStyle, GUILayout.Width(28f)))
             {
@@ -149,7 +179,6 @@ namespace KSPCopilot.VabTrafficLight
             }
             GUILayout.EndHorizontal();
 
-            // Seletor de altitude atmosferica (somente quando o corpo possui atmosfera)
             if (SelectedBody != null && SelectedBody.atmosphere)
             {
                 GUILayout.BeginHorizontal();
@@ -172,10 +201,9 @@ namespace KSPCopilot.VabTrafficLight
         {
             if (Config == null) return;
 
-            GUILayout.Label("PONTO DOCE & MARGEM DE SEGURANCA", CopilotTheme.SectionHeaderStyle);
+            GUILayout.Label("PONTO DOCE & MARGEM DE SEGURANÇA", CopilotTheme.SectionHeaderStyle);
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
 
-            // Alvo TWR
             GUILayout.BeginHorizontal();
             GUILayout.Label("Alvo TWR:", CopilotTheme.LabelStyle, GUILayout.Width(72f));
             if (GUILayout.Button("-", CopilotTheme.ButtonStyle, GUILayout.Width(26f)))
@@ -194,7 +222,6 @@ namespace KSPCopilot.VabTrafficLight
             GUILayout.Label("Efetivo: " + Config.EffectiveTargetTwr.ToString("F2"), CopilotTheme.MutedLabelStyle);
             GUILayout.EndHorizontal();
 
-            // Margem conservadora
             GUILayout.BeginHorizontal();
             GUILayout.Label("Margem:", CopilotTheme.LabelStyle, GUILayout.Width(72f));
             for (int i = 0; i < MarginPresets.Length; i++)
@@ -218,27 +245,27 @@ namespace KSPCopilot.VabTrafficLight
             if (sug == null || report.Status == TwrStatus.NoEngines) return;
 
             GUILayout.Label("AJUSTE DE THRUST LIMITER (SRB-FIRST)", CopilotTheme.SectionHeaderStyle);
-            GUILayout.BeginVertical(CopilotTheme.CardStyle);
+            GUILayout.BeginVertical(sug.IsOversizedForLimiter ? CopilotTheme.WarningBannerStyle : CopilotTheme.CardStyle);
 
             if (sug.HasSuggestion)
             {
                 GUILayout.Label(
-                    string.Format("{0}  ->  TWR ~{1:F2}", sug.Summary, sug.PredictedTwr),
+                    string.Format("Sugestão: {0}  ->  TWR ~{1:F2}", sug.Summary, sug.PredictedTwr),
                     CopilotTheme.LabelStyle);
 
                 GUILayout.Space(4f);
-                if (GUILayout.Button("Aplicar Thrust Limiter no Estagio S" + report.LaunchStageIndex, CopilotTheme.AccentButtonStyle))
+                if (GUILayout.Button("Aplicar Thrust Limiter no Estágio S" + report.LaunchStageIndex, CopilotTheme.AccentButtonStyle))
                 {
                     _onApplySuggestion();
                 }
             }
             else if (sug.AlreadyOptimal)
             {
-                GUILayout.Label("Thrust Limiter ja ajustado no ponto ideal (" + sug.Summary + ").", CopilotTheme.MutedLabelStyle);
+                GUILayout.Label("Thrust Limiter já ajustado no ponto ideal (" + sug.Summary + ").", CopilotTheme.MutedLabelStyle);
             }
             else if (!string.IsNullOrEmpty(sug.Summary))
             {
-                GUILayout.Label(sug.Summary, CopilotTheme.MutedLabelStyle);
+                GUILayout.Label(sug.Summary, sug.IsOversizedForLimiter ? CopilotTheme.LabelStyle : CopilotTheme.MutedLabelStyle);
             }
 
             if (!string.IsNullOrEmpty(LastActionFeedback))
@@ -260,7 +287,7 @@ namespace KSPCopilot.VabTrafficLight
             {
                 UpperStageWarning w = warnings[i];
                 GUILayout.Label(
-                    string.Format("ALERTA Estagio S{0}: TWR vacuo {1:F2} (< {2:F2}) — risco na insercao orbital.",
+                    string.Format("ALERTA Estágio S{0}: TWR vácuo {1:F2} (< {2:F2}) — risco na inserção orbital.",
                         w.StageIndex, w.VacuumTwr, Config != null ? Config.UpperStageCriticalTwr : 0.70),
                     CopilotTheme.WarningBannerStyle);
             }

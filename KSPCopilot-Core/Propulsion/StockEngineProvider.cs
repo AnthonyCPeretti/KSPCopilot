@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KSPCopilot.Math;
 using KSPCopilot.Math.Propulsion;
 using UnityEngine;
 
@@ -85,6 +86,9 @@ namespace KSPCopilot.Core.Propulsion
                 string title = (_part != null && _part.partInfo != null) ? _part.partInfo.title : "Engine";
                 double vacThrust = ComputeVacuumMaxThrust();
                 double atmThrust = ComputeAtmMaxThrust(atmPressureAtm, atmTempK, atmDensity, vacThrust);
+                double maxMassFlow = ComputeMaxMassFlowTonPerSec(vacThrust);
+                double ownPropellantTon = IsThrottleLocked ? ComputeOwnPropellantMassTon() : 0.0;
+                bool hasGimbal = HasActiveGimbal();
 
                 return new EngineSpec(
                     engineKey,
@@ -94,7 +98,10 @@ namespace KSPCopilot.Core.Propulsion
                     IsEnabled,
                     atmThrust,
                     vacThrust,
-                    _engine != null ? _engine.thrustPercentage : 100.0);
+                    _engine != null ? _engine.thrustPercentage : 100.0,
+                    maxMassFlow,
+                    ownPropellantTon,
+                    hasGimbal);
             }
 
             public void SetThrustPercentage(float percent, bool propagateToSymmetry)
@@ -130,6 +137,74 @@ namespace KSPCopilot.Core.Propulsion
                 }
             }
 
+            private double ComputeMaxMassFlowTonPerSec(double vacThrust)
+            {
+                if (_engine == null) return 0.0;
+
+                if (_engine.maxFuelFlow > 0.00001f && !float.IsNaN(_engine.maxFuelFlow) && !float.IsInfinity(_engine.maxFuelFlow))
+                {
+                    return _engine.maxFuelFlow;
+                }
+
+                if (_engine.atmosphereCurve != null && vacThrust > 0.0)
+                {
+                    float ispVac = _engine.atmosphereCurve.Evaluate(0f);
+                    if (ispVac > 1f)
+                    {
+                        return vacThrust / (ispVac * PhysicsConstants.StandardGravity);
+                    }
+                }
+
+                return 0.0;
+            }
+
+            private double ComputeOwnPropellantMassTon()
+            {
+                if (_part == null || _part.Resources == null) return 0.0;
+
+                double massTon = 0.0;
+                for (int i = 0; i < _part.Resources.Count; i++)
+                {
+                    PartResource res = _part.Resources[i];
+                    if (res == null || res.info == null || res.amount <= 0.0) continue;
+                    if (res.info.density <= 0f) continue;
+
+                    if (IsConsumedByEngine(res.info.id))
+                    {
+                        massTon += res.amount * res.info.density;
+                    }
+                }
+
+                return massTon;
+            }
+
+            private bool IsConsumedByEngine(int resourceId)
+            {
+                if (_engine == null || _engine.propellants == null || _engine.propellants.Count == 0)
+                {
+                    return true;
+                }
+
+                for (int i = 0; i < _engine.propellants.Count; i++)
+                {
+                    Propellant p = _engine.propellants[i];
+                    if (p != null && p.id == resourceId)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private bool HasActiveGimbal()
+            {
+                if (_part == null) return false;
+                ModuleGimbal gimbal = _part.FindModuleImplementing<ModuleGimbal>();
+                if (gimbal == null) return false;
+                return gimbal.isEnabled && !gimbal.gimbalLock && gimbal.gimbalRange > 0.1f && gimbal.gimbalLimiter > 0.1f;
+            }
+
             private double ComputeVacuumMaxThrust()
             {
                 if (_engine == null) return 0.0;
@@ -158,7 +233,6 @@ namespace KSPCopilot.Core.Propulsion
                     return atmThrust;
                 }
 
-                // Fallback seguro para motores foguete no Editor caso MaxThrustOutputAtm ainda nao tenha fluxo inicializado
                 if (!_engine.atmChangeFlow && _engine.atmosphereCurve != null && vacThrust > 0.0)
                 {
                     float ispVac = _engine.atmosphereCurve.Evaluate(0f);

@@ -275,6 +275,7 @@ namespace KSPCopilot.VabTrafficLight
 
             _engineSpecs.Clear();
             _engineStages.Clear();
+            int launchStageCandidate = -1;
             for (int i = 0; i < _engineHandles.Count; i++)
             {
                 IEngineHandle handle = _engineHandles[i];
@@ -283,11 +284,16 @@ namespace KSPCopilot.VabTrafficLight
                 if (spec.IsEnabled && spec.StageIndex >= 0)
                 {
                     _engineStages.Add(spec.StageIndex);
+                    if (spec.StageIndex > launchStageCandidate)
+                    {
+                        launchStageCandidate = spec.StageIndex;
+                    }
                 }
             }
 
             double totalMassTon = VabStageMassEstimator.EstimateStageMasses(ship, _stageMasses, _engineStages);
-            _latestReport = TwrAnalyzer.Analyze(totalMassTon, gravityMs2, _engineSpecs, _stageMasses, _config);
+            double launchLiquidPropTon = VabStageMassEstimator.EstimateLaunchStageLiquidPropellantMass(ship, launchStageCandidate);
+            _latestReport = TwrAnalyzer.Analyze(totalMassTon, gravityMs2, _engineSpecs, _stageMasses, _config, launchLiquidPropTon);
             _lastThrustPercentChecksum = ComputeCurrentLimiterChecksum();
 
             SyncWindowState(altitudeMeters, pressureAtm);

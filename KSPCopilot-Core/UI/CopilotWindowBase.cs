@@ -12,6 +12,7 @@ namespace KSPCopilot.Core.UI
         private readonly string _inputLockId;
         private readonly int _windowId;
         private bool _hasLock;
+        private bool _isDragging;
         private Vector2 _lastSavedPos;
 
         protected Rect WindowRect;
@@ -35,11 +36,28 @@ namespace KSPCopilot.Core.UI
         {
             if (!IsVisible)
             {
+                _isDragging = false;
                 ReleaseInputLock();
                 return;
             }
 
             CopilotTheme.EnsureInitialized();
+
+            Event evt = Event.current;
+            if (evt.type == EventType.MouseDown && WindowRect.Contains(evt.mousePosition))
+            {
+                _isDragging = true;
+            }
+            else if (evt.type == EventType.MouseUp)
+            {
+                _isDragging = false;
+            }
+
+            // Reseta altura apenas na passagem de Layout e fora de arraste para evitar colapsar a janela ao mover
+            if (evt.type == EventType.Layout && !_isDragging)
+            {
+                WindowRect.height = 0f;
+            }
 
             WindowRect = GUILayout.Window(
                 _windowId,
@@ -53,7 +71,7 @@ namespace KSPCopilot.Core.UI
             UpdateInputLock();
 
             // Persiste a posicao somente quando solta o mouse apos arrastar
-            if (Event.current.type == EventType.MouseUp &&
+            if (evt.type == EventType.MouseUp &&
                 (Mathf.Abs(WindowRect.x - _lastSavedPos.x) > 1f || Mathf.Abs(WindowRect.y - _lastSavedPos.y) > 1f))
             {
                 _lastSavedPos = new Vector2(WindowRect.x, WindowRect.y);

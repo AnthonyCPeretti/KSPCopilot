@@ -36,6 +36,14 @@ Instead of replacing your piloting with full autopilot or cluttering your screen
 - **SRB-First Thrust Limiter Solver:** When a launch stage combines Solid Rocket Boosters and liquid engines, prioritizes limiting SRBs first (preserving `100%` liquid thrust for in-flight throttle control) and propagates changes across symmetry counterparts.
 - **Upper-Stage Safety Badge:** Walks the part/decoupler tree to warn discreetly if any upper stage has critical vacuum TWR (`< 0.70`).
 
+### Before & After (1-Click SRB-First Tuning)
+
+| Before — Overpowered (`TWR 5.26`, Red) | After — 1-Click Applied (`TWR 1.61`, Green) |
+|---|---|
+| ![Before tuning](docs/images/vab-before-mammoth.jpg) | ![After tuning](docs/images/vab-after-srb.jpg) |
+
+See the full step-by-step walkthrough in [docs/VAB_TRAFFIC_LIGHT_GUIDE.md](docs/VAB_TRAFFIC_LIGHT_GUIDE.md).
+
 ---
 
 ## Mod Compatibility

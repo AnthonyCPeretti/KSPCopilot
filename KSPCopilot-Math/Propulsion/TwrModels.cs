@@ -19,6 +19,7 @@ namespace KSPCopilot.Math.Propulsion
         public double SafetyMarginPercent { get; set; } = 5.0;
         public double MinSrbLimiterPercent { get; set; } = 20.0;
         public double MinLiquidLimiterPercent { get; set; } = 5.0;
+        public double MinPostSrbLiquidTwr { get; set; } = 1.10;
 
         public double RedLowMax { get; set; } = 1.20;
         public double YellowLowMax { get; set; } = 1.35;
@@ -50,6 +51,25 @@ namespace KSPCopilot.Math.Propulsion
         public int SuggestedLiquidPercent { get; set; }
         public double PredictedTwr { get; set; }
         public string Summary { get; set; } = string.Empty;
+        public bool IsOversizedForLimiter { get; set; }
+    }
+
+    /// <summary>
+    /// Analise de queima para estagios mistos (SRB + liquido).
+    /// </summary>
+    public sealed class BurnoutAnalysis
+    {
+        public bool HasMixedStage { get; set; }
+        public double SrbBurnTimeSec { get; set; }
+        public double LiquidBurnTimeSec { get; set; }
+        public double SrbBurnTimeAt100Sec { get; set; }
+        public double LiquidBurnTimeAt100Sec { get; set; }
+        public bool LiquidRunsOutBeforeSrb { get; set; }
+        public double RemainingTwrAfterFirstBurnout { get; set; }
+        public bool RemainingGroupLosesGimbal { get; set; }
+        public bool PostSrbLiquidTwrLow { get; set; }
+        public string WarningHeadline { get; set; } = string.Empty;
+        public string WarningDetail { get; set; } = string.Empty;
     }
 
     public sealed class UpperStageWarning
@@ -85,6 +105,7 @@ namespace KSPCopilot.Math.Propulsion
         public string Advice { get; set; } = string.Empty;
         public LimiterSuggestion Suggestion { get; set; } = new LimiterSuggestion();
         public List<UpperStageWarning> UpperStageWarnings { get; } = new List<UpperStageWarning>();
+        public BurnoutAnalysis Burnout { get; set; } = new BurnoutAnalysis();
     }
 }
 
