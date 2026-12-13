@@ -1,0 +1,126 @@
+using KSPCopilot.Core.Settings;
+using UnityEngine;
+
+namespace KSPCopilot.Core.UI
+{
+    /// <summary>
+    /// Base para janelas flutuantes IMGUI com clamping, persistencia em PluginData e protecao nativa contra click-through.
+    /// </summary>
+    public abstract class CopilotWindowBase
+    {
+        private readonly string _settingsKey;
+        private readonly string _inputLockId;
+        private readonly int _windowId;
+        private bool _hasLock;
+        private Vector2 _lastSavedPos;
+
+        protected Rect WindowRect;
+
+        public bool IsVisible { get; set; }
+        public string Title { get; protected set; }
+
+        protected CopilotWindowBase(string settingsKey, string title, float defaultX, float defaultY, float width, float height)
+        {
+            _settingsKey = settingsKey;
+            _inputLockId = "KSPCopilot_Lock_" + settingsKey;
+            _windowId = ComputeStableWindowId("KSPCopilot_" + settingsKey);
+            Title = title;
+
+            Vector2 pos = CopilotSettings.Instance.GetWindowPosition(settingsKey, new Vector2(defaultX, defaultY));
+            WindowRect = new Rect(pos.x, pos.y, width, height);
+            _lastSavedPos = pos;
+        }
+
+        public void Draw()
+        {
+            if (!IsVisible)
+            {
+                ReleaseInputLock();
+                return;
+            }
+
+            CopilotTheme.EnsureInitialized();
+
+            WindowRect = GUILayout.Window(
+                _windowId,
+                WindowRect,
+                DrawInternal,
+                Title,
+                CopilotTheme.WindowStyle,
+                GUILayout.Width(WindowRect.width));
+
+            ClampToScreen();
+            UpdateInputLock();
+
+            // Persiste a posicao somente quando solta o mouse apos arrastar
+            if (Event.current.type == EventType.MouseUp &&
+                (Mathf.Abs(WindowRect.x - _lastSavedPos.x) > 1f || Mathf.Abs(WindowRect.y - _lastSavedPos.y) > 1f))
+            {
+                _lastSavedPos = new Vector2(WindowRect.x, WindowRect.y);
+                CopilotSettings.Instance.SetWindowPosition(_settingsKey, _lastSavedPos, saveImmediately: true);
+            }
+        }
+
+        public void Cleanup()
+        {
+            ReleaseInputLock();
+        }
+
+        private void DrawInternal(int id)
+        {
+            DrawContents();
+            GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
+        }
+
+        protected abstract void DrawContents();
+
+        private void ClampToScreen()
+        {
+            float maxX = Mathf.Max(0f, Screen.width - WindowRect.width);
+            float maxY = Mathf.Max(0f, Screen.height - 40f);
+            WindowRect.x = Mathf.Clamp(WindowRect.x, 0f, maxX);
+            WindowRect.y = Mathf.Clamp(WindowRect.y, 0f, maxY);
+        }
+
+        private void UpdateInputLock()
+        {
+            Vector2 guiMouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+            bool hovered = WindowRect.Contains(guiMouse);
+
+            if (hovered && !_hasLock)
+            {
+                ControlTypes lockMask = HighLogic.LoadedSceneIsEditor
+                    ? ControlTypes.EDITOR_LOCK
+                    : (ControlTypes.CAMERACONTROLS | ControlTypes.UI);
+
+                InputLockManager.SetControlLock(lockMask, _inputLockId);
+                _hasLock = true;
+            }
+            else if (!hovered && _hasLock)
+            {
+                ReleaseInputLock();
+            }
+        }
+
+        private void ReleaseInputLock()
+        {
+            if (!_hasLock) return;
+            InputLockManager.RemoveControlLock(_inputLockId);
+            _hasLock = false;
+        }
+
+        private static int ComputeStableWindowId(string key)
+        {
+            unchecked
+            {
+                int hash = 23;
+                for (int i = 0; i < key.Length; i++)
+                {
+                    hash = (hash * 31) + key[i];
+                }
+                return 0x4B530000 | (hash & 0xFFFF);
+            }
+        }
+    }
+}
+
