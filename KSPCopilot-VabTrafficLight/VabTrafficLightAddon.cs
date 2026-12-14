@@ -82,7 +82,7 @@ namespace KSPCopilot.VabTrafficLight
                 onSafetyMarginChanged: SetSafetyMargin)
             {
                 Config = _config,
-                IsVisible = CopilotSettings.Instance.GetBool(PrefVisible, true)
+                IsVisible = false
             };
 
             CopilotRegistry.Register(this);

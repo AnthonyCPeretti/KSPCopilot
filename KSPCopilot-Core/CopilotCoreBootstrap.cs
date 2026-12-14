@@ -12,7 +12,7 @@ namespace KSPCopilot.Core
     [KSPAddon(KSPAddon.Startup.MainMenu, true)]
     public sealed class CopilotCoreBootstrap : MonoBehaviour
     {
-        public const string ModVersion = "0.1.0";
+        public const string ModVersion = "0.2.0";
 
         private ApplicationLauncherButton _toolbarButton;
         private CopilotHubWindow _hubWindow;
@@ -122,8 +122,18 @@ namespace KSPCopilot.Core
         private sealed class CopilotHubWindow : CopilotWindowBase
         {
             public CopilotHubWindow()
-                : base("copilot_hub", "KSP Copilot  v" + ModVersion, 260f, 80f, 250f, 90f)
+                : base("copilot_hub", "KSP Copilot  v" + ModVersion, 260f, 80f, 270f, 90f)
             {
+            }
+
+            protected override bool UseAnchoredPosition => true;
+
+            protected override Vector2 GetAnchoredPosition(float width, float height)
+            {
+                if (HighLogic.LoadedSceneIsEditor)
+                    return new Vector2(Screen.width - width - 12f, Screen.height - height - 48f);
+                else
+                    return new Vector2(Screen.width - width - 48f, 44f);
             }
 
             protected override void DrawContents()

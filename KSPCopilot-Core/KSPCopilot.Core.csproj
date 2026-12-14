@@ -4,7 +4,7 @@
     <AssemblyName>KSPCopilot.Core</AssemblyName>
     <RootNamespace>KSPCopilot.Core</RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <KspDeploySubdir>Core</KspDeploySubdir>
+    <KspDeploySubdir>000_Core</KspDeploySubdir>
   </PropertyGroup>
 
   <ItemGroup>

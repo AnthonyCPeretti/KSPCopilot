@@ -13,12 +13,14 @@ namespace KSPCopilot.Core.UI
         private readonly int _windowId;
         private bool _hasLock;
         private bool _isDragging;
+        private float _lastKnownHeight;
         private Vector2 _lastSavedPos;
 
         protected Rect WindowRect;
 
         public bool IsVisible { get; set; }
         public string Title { get; protected set; }
+        protected virtual bool UseAnchoredPosition { get { return false; } }
 
         protected CopilotWindowBase(string settingsKey, string title, float defaultX, float defaultY, float width, float height)
         {
@@ -26,10 +28,16 @@ namespace KSPCopilot.Core.UI
             _inputLockId = "KSPCopilot_Lock_" + settingsKey;
             _windowId = ComputeStableWindowId("KSPCopilot_" + settingsKey);
             Title = title;
+            _lastKnownHeight = height > 40f ? height : 100f;
 
             Vector2 pos = CopilotSettings.Instance.GetWindowPosition(settingsKey, new Vector2(defaultX, defaultY));
             WindowRect = new Rect(pos.x, pos.y, width, height);
             _lastSavedPos = pos;
+        }
+
+        protected virtual Vector2 GetAnchoredPosition(float width, float height)
+        {
+            return new Vector2(WindowRect.x, WindowRect.y);
         }
 
         public void Draw()
@@ -44,13 +52,23 @@ namespace KSPCopilot.Core.UI
             CopilotTheme.EnsureInitialized();
 
             Event evt = Event.current;
-            if (evt.type == EventType.MouseDown && WindowRect.Contains(evt.mousePosition))
+            if (!UseAnchoredPosition)
             {
-                _isDragging = true;
+                if (evt.type == EventType.MouseDown && WindowRect.Contains(evt.mousePosition))
+                {
+                    _isDragging = true;
+                }
+                else if (evt.type == EventType.MouseUp)
+                {
+                    _isDragging = false;
+                }
             }
-            else if (evt.type == EventType.MouseUp)
+
+            if (UseAnchoredPosition)
             {
-                _isDragging = false;
+                Vector2 anchor = GetAnchoredPosition(WindowRect.width, _lastKnownHeight);
+                WindowRect.x = anchor.x;
+                WindowRect.y = anchor.y;
             }
 
             // Reseta altura apenas na passagem de Layout e fora de arraste para evitar colapsar a janela ao mover
@@ -67,11 +85,24 @@ namespace KSPCopilot.Core.UI
                 CopilotTheme.WindowStyle,
                 GUILayout.Width(WindowRect.width));
 
+            if (WindowRect.height > 20f)
+            {
+                _lastKnownHeight = WindowRect.height;
+            }
+
+            if (UseAnchoredPosition)
+            {
+                Vector2 anchor = GetAnchoredPosition(WindowRect.width, _lastKnownHeight);
+                WindowRect.x = anchor.x;
+                WindowRect.y = anchor.y;
+            }
+
             ClampToScreen();
             UpdateInputLock();
 
-            // Persiste a posicao somente quando solta o mouse apos arrastar
-            if (evt.type == EventType.MouseUp &&
+            // Persiste a posicao somente para janelas arrastaveis quando solta o mouse apos arrastar
+            if (!UseAnchoredPosition &&
+                evt.type == EventType.MouseUp &&
                 (Mathf.Abs(WindowRect.x - _lastSavedPos.x) > 1f || Mathf.Abs(WindowRect.y - _lastSavedPos.y) > 1f))
             {
                 _lastSavedPos = new Vector2(WindowRect.x, WindowRect.y);
@@ -87,7 +118,10 @@ namespace KSPCopilot.Core.UI
         private void DrawInternal(int id)
         {
             DrawContents();
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
+            if (!UseAnchoredPosition)
+            {
+                GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
+            }
         }
 
         protected abstract void DrawContents();

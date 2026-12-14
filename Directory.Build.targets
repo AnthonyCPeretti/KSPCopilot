@@ -13,7 +13,7 @@
           SkipUnchangedFiles="true" />
 
     <!-- Quando o Core e implantado, leva junto KSPCopilot.Math.dll -->
-    <Copy Condition="'$(KspDeploySubdir)' == 'Core' And Exists('$(TargetDir)KSPCopilot.Math.dll')"
+    <Copy Condition="('$(KspDeploySubdir)' == '000_Core' Or '$(KspDeploySubdir)' == 'Core') And Exists('$(TargetDir)KSPCopilot.Math.dll')"
           SourceFiles="$(TargetDir)KSPCopilot.Math.dll"
           DestinationFolder="$(_DeployDest)"
           SkipUnchangedFiles="true" />

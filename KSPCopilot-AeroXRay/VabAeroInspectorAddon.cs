@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using KSPCopilot.Core.Modules;
+using KSPCopilot.Core.Settings;
+using KSPCopilot.Core.Visuals;
+using KSPCopilot.Math.Aerodynamics;
+using UnityEngine;
+
+namespace KSPCopilot.AeroXRay
+{
+    /// <summary>
+    /// Pre-inspecao aerodinamica estatica no VAB/SPH: detecta nos frontais abertos,
+    /// estima Top 3 viloes de arrasto via DragCubes, avalia estabilidade (aletas vs CoM)
+    /// e oferece Highlight 3D das Top 3 pecas.
+    /// </summary>
+    [KSPAddon(KSPAddon.Startup.EditorAny, false)]
+    public sealed class VabAeroInspectorAddon : MonoBehaviour, ICopilotModule
+    {
+        private const string ModuleId = "vab_aero_xray";
+        private const string PrefVisible = "vab_aero_visible";
+        private const int DragFaceYp = 2; // Face +Y (topo/frente na direcao axial no VAB)
+
+        private readonly List<VabAeroPartInfo> _partInfos = new List<VabAeroPartInfo>(128);
+        private readonly Dictionary<int, Part> _partsByKey = new Dictionary<int, Part>(128);
+        private readonly List<Part> _rankedHighlightParts = new List<Part>(3);
+
+        private VabAeroWindow _window;
+        private VabAeroInspectionReport _report;
+        private bool _highlightEnabled;
+        private bool _dirty = true;
+        private float _nextAllowedInspectTime;
+
+        public string Id { get { return ModuleId; } }
+        public string DisplayName { get { return "Raio-X Aero (VAB)"; } }
+        public CopilotScene SupportedScenes { get { return CopilotScene.Editor; } }
+
+        public bool IsVisible
+        {
+            get { return _window != null && _window.IsVisible; }
+            set
+            {
+                if (_window == null) return;
+                _window.IsVisible = value;
+                CopilotSettings.Instance.SetBool(PrefVisible, value, saveImmediately: true);
+                if (!value && _highlightEnabled)
+                {
+                    _highlightEnabled = false;
+                    _window.HighlightEnabled = false;
+                    PartHighlightService.ClearAll();
+                }
+                else if (value)
+                {
+                    MarkDirty();
+                }
+            }
+        }
+
+        public string StatusBadge
+        {
+            get
+            {
+                if (_report == null) return "Sem peças";
+                if (_report.OpenTopNodeCount > 0)
+                {
+                    return string.Format("{0} nó(s) aberto(s)", _report.OpenTopNodeCount);
+                }
+                return _report.StabilityStatus == AeroStabilityStatus.Good ? "Estabilidade OK" : _report.StabilityHeadline;
+            }
+        }
+
+        private void Start()
+        {
+            _window = new VabAeroWindow(ToggleHighlight)
+            {
+                IsVisible = false
+            };
+
+            CopilotRegistry.Register(this);
+            HookEvents();
+            MarkDirty();
+        }
+
+        private void OnDestroy()
+        {
+            UnhookEvents();
+            PartHighlightService.ClearAll();
+            CopilotRegistry.Unregister(this);
+            if (_window != null) _window.Cleanup();
+        }
+
+        private void Update()
+        {
+            if (_dirty && Time.unscaledTime >= _nextAllowedInspectTime)
+            {
+                _dirty = false;
+                _nextAllowedInspectTime = Time.unscaledTime + 0.15f;
+                RunInspection();
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (_window != null)
+            {
+                _window.Draw();
+            }
+        }
+
+        private void HookEvents()
+        {
+            GameEvents.onEditorShipModified.Add(OnShipModified);
+            GameEvents.onEditorRestart.Add(OnEditorReset);
+            GameEvents.onEditorStarted.Add(OnEditorReset);
+            GameEvents.onEditorLoad.Add(OnEditorLoad);
+            GameEvents.onEditorPartEvent.Add(OnEditorPartEvent);
+        }
+
+        private void UnhookEvents()
+        {
+            GameEvents.onEditorShipModified.Remove(OnShipModified);
+            GameEvents.onEditorRestart.Remove(OnEditorReset);
+            GameEvents.onEditorStarted.Remove(OnEditorReset);
+            GameEvents.onEditorLoad.Remove(OnEditorLoad);
+            GameEvents.onEditorPartEvent.Remove(OnEditorPartEvent);
+        }
+
+        private void OnShipModified(ShipConstruct ship) { MarkDirty(); }
+        private void OnEditorReset() { MarkDirty(); }
+        private void OnEditorLoad(ShipConstruct ship, KSP.UI.Screens.CraftBrowserDialog.LoadType loadType) { MarkDirty(); }
+        private void OnEditorPartEvent(ConstructionEventType evt, Part part) { MarkDirty(); }
+
+        private void MarkDirty()
+        {
+            _dirty = true;
+        }
+
+        private void ToggleHighlight()
+        {
+            _highlightEnabled = !_highlightEnabled;
+            if (_window != null) _window.HighlightEnabled = _highlightEnabled;
+            ApplyHighlightIfNeeded();
+        }
+
+        private void RunInspection()
+        {
+            ShipConstruct ship = EditorLogic.fetch != null ? EditorLogic.fetch.ship : null;
+            _partInfos.Clear();
+            _partsByKey.Clear();
+
+            if (ship == null || ship.Parts == null || ship.Parts.Count == 0)
+            {
+                _report = VabAeroInspector.Inspect(_partInfos);
+                if (_window != null) _window.Report = _report;
+                PartHighlightService.ClearAll();
+                return;
+            }
+
+            // Calcula Centro de Massa (Y medio ponderado por massa umida, ignorando LaunchClamps)
+            double totalMass = 0.0;
+            double weightedY = 0.0;
+            for (int i = 0; i < ship.Parts.Count; i++)
+            {
+                Part p = ship.Parts[i];
+                if (p == null || IsLaunchClamp(p)) continue;
+
+                double m = p.mass + p.GetResourceMass();
+                if (m <= 0.0) continue;
+                totalMass += m;
+                weightedY += m * p.transform.position.y;
+            }
+            double comY = totalMass > 0.0 ? (weightedY / totalMass) : 0.0;
+
+            for (int i = 0; i < ship.Parts.Count; i++)
+            {
+                Part p = ship.Parts[i];
+                if (p == null || IsLaunchClamp(p)) continue;
+
+                int key = p.GetInstanceID();
+                _partsByKey[key] = p;
+
+                bool hasOpenTop;
+                int openNodeSize;
+                CheckOpenTopStackNode(p, out hasOpenTop, out openNodeSize);
+
+                double frontalScore = EstimateFrontalDragScore(p);
+
+                bool isFin;
+                double finLift;
+                CheckAeroFin(p, out isFin, out finLift);
+
+                var info = new VabAeroPartInfo
+                {
+                    PartKey = key,
+                    PartTitle = p.partInfo != null ? p.partInfo.title : p.name,
+                    IsShielded = p.ShieldedFromAirstream,
+                    HasOpenTopStackNode = hasOpenTop,
+                    OpenTopNodeSize = openNodeSize,
+                    FrontalAreaDragScore = frontalScore,
+                    IsAeroFinOrControlSurface = isFin,
+                    VerticalOffsetFromComMeters = p.transform.position.y - comY,
+                    FinLiftRating = finLift
+                };
+
+                _partInfos.Add(info);
+            }
+
+            _report = VabAeroInspector.Inspect(_partInfos);
+            if (_window != null)
+            {
+                _window.Report = _report;
+                _window.HighlightEnabled = _highlightEnabled;
+            }
+
+            ApplyHighlightIfNeeded();
+        }
+
+        private void ApplyHighlightIfNeeded()
+        {
+            if (!_highlightEnabled || _report == null || _report.TopDragCandidates.Count == 0)
+            {
+                PartHighlightService.ClearAll();
+                return;
+            }
+
+            _rankedHighlightParts.Clear();
+            for (int i = 0; i < _report.TopDragCandidates.Count && i < 3; i++)
+            {
+                Part p;
+                if (_partsByKey.TryGetValue(_report.TopDragCandidates[i].PartKey, out p) && p != null)
+                {
+                    _rankedHighlightParts.Add(p);
+                }
+            }
+
+            PartHighlightService.HighlightRankedParts(_rankedHighlightParts);
+        }
+
+        private static void CheckOpenTopStackNode(Part part, out bool hasOpenTop, out int nodeSize)
+        {
+            hasOpenTop = false;
+            nodeSize = 0;
+
+            if (part.attachNodes == null) return;
+
+            // Coifa procedural com carenagem montada fecha aerodinamicamente o topo
+            ModuleProceduralFairing fairing = part.FindModuleImplementing<ModuleProceduralFairing>();
+            if (fairing != null && fairing.Panels != null && fairing.Panels.Count > 0)
+            {
+                return;
+            }
+
+            bool isServiceOrCargoBay =
+                part.FindModuleImplementing<ModuleServiceModule>() != null ||
+                part.FindModuleImplementing<ModuleCargoBay>() != null;
+
+            for (int i = 0; i < part.attachNodes.Count; i++)
+            {
+                AttachNode node = part.attachNodes[i];
+                if (node == null || node.nodeType != AttachNode.NodeType.Stack) continue;
+                if (node.attachedPart != null) continue;
+
+                // Ignora nos internos de interstage / payload / baia de servico (ex.: AE-FF3 e SM-25)
+                if (IsInternalAttachNode(node.id, isServiceOrCargoBay))
+                {
+                    continue;
+                }
+
+                // Direcao mundial do no: se aponta para cima no VAB (+Y), e um no frontal exposto
+                Vector3 worldDir = part.transform.TransformDirection(node.orientation);
+                if (worldDir.y > 0.65f)
+                {
+                    hasOpenTop = true;
+                    if (node.size > nodeSize) nodeSize = node.size;
+                }
+            }
+        }
+
+        private static bool IsInternalAttachNode(string nodeId, bool isServiceOrCargoBay)
+        {
+            if (string.IsNullOrEmpty(nodeId)) return false;
+
+            string id = nodeId.ToLowerInvariant();
+            if (id.Contains("interstage") || id.Contains("core_") || id.Contains("inner") || id.Contains("payload"))
+            {
+                return true;
+            }
+
+            if (isServiceOrCargoBay && !string.Equals(id, "top", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static double EstimateFrontalDragScore(Part part)
+        {
+            if (part.DragCubes == null) return 0.0;
+
+            float[] areas = part.DragCubes.WeightedArea;
+            float[] drags = part.DragCubes.WeightedDrag;
+            if (areas == null || drags == null || areas.Length <= DragFaceYp || drags.Length <= DragFaceYp)
+            {
+                return 0.0;
+            }
+
+            double area = areas[DragFaceYp];
+            double cd = drags[DragFaceYp];
+            if (area <= 0.0 || cd <= 0.0) return 0.0;
+
+            return area * cd;
+        }
+
+        private static void CheckAeroFin(Part part, out bool isFin, out double liftRating)
+        {
+            isFin = false;
+            liftRating = 0.0;
+            if (part.Modules == null) return;
+
+            bool isAeroCategory = part.partInfo != null && part.partInfo.category == PartCategories.Aero;
+
+            for (int i = 0; i < part.Modules.Count; i++)
+            {
+                // Superficies de controle (aletas moveis / lemes como tailfin, AV-R8, Delta-Deluxe)
+                ModuleControlSurface ctrl = part.Modules[i] as ModuleControlSurface;
+                if (ctrl != null && ctrl.deflectionLiftCoeff > 0.05f)
+                {
+                    isFin = true;
+                    liftRating += ctrl.deflectionLiftCoeff;
+                    continue;
+                }
+
+                // Aletas/asas fixas: ignora body-lift de capsulas (mk1-3pod), escudos termicos e fuselagens Mk2/Mk3
+                ModuleLiftingSurface mls = part.Modules[i] as ModuleLiftingSurface;
+                if (mls != null && isAeroCategory && mls.useInternalDragModel && mls.deflectionLiftCoeff > 0.05f)
+                {
+                    isFin = true;
+                    liftRating += mls.deflectionLiftCoeff;
+                }
+            }
+        }
+
+        private static bool IsLaunchClamp(Part part)
+        {
+            if (part.Modules == null) return false;
+            for (int i = 0; i < part.Modules.Count; i++)
+            {
+                if (part.Modules[i] is LaunchClamp) return true;
+            }
+            return false;
+        }
+    }
+}
+

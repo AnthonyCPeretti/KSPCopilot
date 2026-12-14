@@ -182,7 +182,7 @@ namespace KSPCopilot.Core.UI
             if (_toolbarIconTex != null) return _toolbarIconTex;
 
             Texture2D fromDb = GameDatabase.Instance != null
-                ? GameDatabase.Instance.GetTexture("KSPCopilot/Core/Icons/copilot_toolbar", false)
+                ? GameDatabase.Instance.GetTexture("KSPCopilot/000_Core/Icons/copilot_toolbar", false)
                 : null;
             if (fromDb != null)
             {
