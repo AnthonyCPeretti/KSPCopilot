@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using KSPCopilot.Math;
+using KSPCopilot.Math.LandingGear;
+using ModuleWheels;
+using UnityEngine;
+
+namespace KSPCopilot.GearCheck
+{
+    internal static class GearPartScanner
+    {
+        public static GearInspectionInput ScanShip(
+            ShipConstruct ship,
+            bool isSph,
+            double gravityMs2,
+            Dictionary<int, Part> partsByKey)
+        {
+            partsByKey.Clear();
+            if (ship == null || ship.Parts == null || ship.Parts.Count == 0)
+            {
+                return new GearInspectionInput(isSph, 0.0, gravityMs2);
+            }
+
+            Vector3 forwardAxis = isSph ? Vector3.forward : Vector3.up;
+
+            // 1) CoM umido 3D, massa total e comprimento longitudinal (ignorando LaunchClamps)
+            double totalMass = 0.0;
+            Vector3d weightedPos = Vector3d.zero;
+            float minAxis = float.MaxValue;
+            float maxAxis = float.MinValue;
+
+            for (int i = 0; i < ship.Parts.Count; i++)
+            {
+                Part p = ship.Parts[i];
+                if (p == null || IsLaunchClamp(p)) continue;
+
+                Vector3 pos = p.transform.position;
+                float proj = Vector3.Dot(pos, forwardAxis);
+                if (proj < minAxis) minAxis = proj;
+                if (proj > maxAxis) maxAxis = proj;
+
+                double m = p.mass + p.GetResourceMass();
+                if (m <= 0.0) continue;
+                totalMass += m;
+                weightedPos += new Vector3d(pos.x, pos.y, pos.z) * m;
+            }
+
+            Vector3 comPos = totalMass > 0.0
+                ? new Vector3((float)(weightedPos.x / totalMass), (float)(weightedPos.y / totalMass), (float)(weightedPos.z / totalMass))
+                : Vector3.zero;
+            double vesselLength = maxAxis > minAxis ? System.Math.Max(2.0, maxAxis - minAxis) : 10.0;
+
+            // 2) Coleta rodas e pernas de pouso (ModuleWheelBase)
+            var units = new List<GearUnitSpec>(16);
+            var wheelPartKeys = new HashSet<int>();
+            double mainZSum = 0.0;
+            int mainZCount = 0;
+            double minWheelZ = double.MaxValue;
+            double minWheelY = double.MaxValue;
+
+            for (int i = 0; i < ship.Parts.Count; i++)
+            {
+                Part p = ship.Parts[i];
+                if (p == null || IsLaunchClamp(p)) continue;
+
+                ModuleWheelBase wb = p.FindModuleImplementing<ModuleWheelBase>();
+                if (wb == null) continue;
+
+                int key = p.GetInstanceID();
+                partsByKey[key] = p;
+                wheelPartKeys.Add(key);
+
+                GearUnitKind kind = wb.wheelType == WheelType.LEG
+                    ? GearUnitKind.LandingLeg
+                    : (wb.wheelType == WheelType.MOTORIZED ? GearUnitKind.RoverWheel : GearUnitKind.RetractableOrFixedWheel);
+
+                ModuleWheelSuspension susp = p.FindModuleImplementing<ModuleWheelSuspension>();
+                ModuleWheelDamage dmg = p.FindModuleImplementing<ModuleWheelDamage>();
+                ModuleWheelSteering steer = p.FindModuleImplementing<ModuleWheelSteering>();
+                ModuleWheelBrakes brakes = p.FindModuleImplementing<ModuleWheelBrakes>();
+
+                Transform wt = wb.wheelColliderHost;
+                if (wt == null && !string.IsNullOrEmpty(wb.wheelColliderTransformName))
+                {
+                    wt = p.FindModelTransform(wb.wheelColliderTransformName);
+                }
+                if (wt == null) wt = p.transform;
+
+                float suspDist = susp != null ? susp.suspensionDistance : 0f;
+                Vector3 contactPos;
+                if (wt != p.transform)
+                {
+                    contactPos = wt.TransformPoint(wb.center) - wt.up * (wb.radius + suspDist);
+                }
+                else
+                {
+                    float bottomY = GetPartBottomY(p);
+                    contactPos = new Vector3(p.transform.position.x, bottomY, p.transform.position.z);
+                }
+
+                double fwdOffset;
+                double latOffset;
+                double contactY = contactPos.y - comPos.y;
+                double camberDeg = 0.0;
+                double toeDeg = 0.0;
+
+                if (isSph)
+                {
+                    fwdOffset = contactPos.z - comPos.z;
+                    latOffset = contactPos.x - comPos.x;
+
+                    if (kind != GearUnitKind.LandingLeg)
+                    {
+                        Vector3 upN = wt.up.sqrMagnitude > 0.0001f ? wt.up.normalized : Vector3.up;
+                        camberDeg = Mathf.Asin(Mathf.Clamp(Mathf.Abs(Vector3.Dot(upN, Vector3.right)), 0f, 1f)) * Mathf.Rad2Deg;
+
+                        Vector3 fwdHoriz = new Vector3(wt.forward.x, 0f, wt.forward.z);
+                        if (fwdHoriz.sqrMagnitude > 0.001f)
+                        {
+                            float absDot = Mathf.Abs(Vector3.Dot(fwdHoriz.normalized, Vector3.forward));
+                            toeDeg = Mathf.Acos(Mathf.Clamp(absDot, 0f, 1f)) * Mathf.Rad2Deg;
+                        }
+                    }
+
+                    if (fwdOffset <= 0.15)
+                    {
+                        mainZSum += contactPos.z;
+                        mainZCount++;
+                    }
+                    if (contactPos.z < minWheelZ) minWheelZ = contactPos.z;
+                    if (contactY < minWheelY) minWheelY = contactY;
+                }
+                else
+                {
+                    fwdOffset = contactPos.x - comPos.x;
+                    latOffset = contactPos.z - comPos.z;
+                }
+
+                double maxLoad = (susp != null && susp.maximumLoad > 0f) ? susp.maximumLoad : 10.0;
+                double stressTol = dmg != null ? dmg.stressTolerance : 2000.0;
+                double impactTol = dmg != null ? dmg.impactTolerance : 1000.0;
+                string title = p.partInfo != null ? p.partInfo.title : p.name;
+
+                units.Add(new GearUnitSpec(
+                    key,
+                    title,
+                    kind,
+                    maxLoad,
+                    stressTol,
+                    impactTol,
+                    fwdOffset,
+                    latOffset,
+                    contactY,
+                    camberDeg,
+                    toeDeg,
+                    steer != null,
+                    steer != null && steer.steeringEnabled,
+                    brakes != null,
+                    brakes != null ? brakes.brakeTweakable : 0.0));
+            }
+
+            // 3) Tailstrike (SPH) e Clearance do Motor (VAB)
+            double lowestAftY = double.NaN;
+            double lowestAftFwd = double.NaN;
+            double lowestEngineY = double.NaN;
+
+            if (isSph && units.Count > 0)
+            {
+                double refMainZ = mainZCount > 0 ? (mainZSum / mainZCount) : minWheelZ;
+                double worstAngle = double.MaxValue;
+
+                for (int i = 0; i < ship.Parts.Count; i++)
+                {
+                    Part p = ship.Parts[i];
+                    if (p == null || IsLaunchClamp(p) || wheelPartKeys.Contains(p.GetInstanceID())) continue;
+
+                    double partZ = p.transform.position.z;
+                    double aftDist = refMainZ - partZ;
+                    if (aftDist <= 0.35) continue;
+
+                    double bottomYRel = GetPartBottomY(p) - comPos.y;
+                    double angle = System.Math.Atan2(bottomYRel - minWheelY, aftDist);
+                    if (angle < worstAngle)
+                    {
+                        worstAngle = angle;
+                        lowestAftY = bottomYRel;
+                        lowestAftFwd = partZ - comPos.z;
+                    }
+                }
+            }
+            else if (!isSph && units.Count > 0)
+            {
+                double minEng = double.MaxValue;
+                for (int i = 0; i < ship.Parts.Count; i++)
+                {
+                    Part p = ship.Parts[i];
+                    if (p == null || IsLaunchClamp(p)) continue;
+                    if (p.FindModuleImplementing<ModuleEngines>() == null) continue;
+
+                    double engBottomRel = GetPartBottomY(p) - comPos.y;
+                    if (engBottomRel < minEng) minEng = engBottomRel;
+                }
+
+                if (minEng < double.MaxValue) lowestEngineY = minEng;
+            }
+
+            return new GearInspectionInput(
+                isSph,
+                totalMass,
+                gravityMs2 > 0.0 ? gravityMs2 : PhysicsConstants.StandardGravity,
+                lowestAftY,
+                lowestAftFwd,
+                lowestEngineY,
+                vesselLength,
+                units);
+        }
+
+        public static int ApplyFixes(IList<GearFixAction> fixes, Dictionary<int, Part> partsByKey)
+        {
+            if (fixes == null || fixes.Count == 0 || partsByKey == null) return 0;
+
+            var touched = new HashSet<int>();
+            for (int i = 0; i < fixes.Count; i++)
+            {
+                GearFixAction fix = fixes[i];
+                Part root;
+                if (!partsByKey.TryGetValue(fix.PartKey, out root) || root == null) continue;
+
+                ApplyFixToPart(root, fix, touched);
+                if (root.symmetryCounterparts != null)
+                {
+                    for (int s = 0; s < root.symmetryCounterparts.Count; s++)
+                    {
+                        Part sym = root.symmetryCounterparts[s];
+                        if (sym != null) ApplyFixToPart(sym, fix, touched);
+                    }
+                }
+            }
+
+            return touched.Count;
+        }
+
+        public static float ComputeControlsChecksum(Dictionary<int, Part> partsByKey)
+        {
+            if (partsByKey == null || partsByKey.Count == 0) return 0f;
+
+            float sum = 0f;
+            int idx = 1;
+            foreach (KeyValuePair<int, Part> kv in partsByKey)
+            {
+                Part p = kv.Value;
+                if (p == null) continue;
+
+                ModuleWheelSteering steer = p.FindModuleImplementing<ModuleWheelSteering>();
+                ModuleWheelBrakes brakes = p.FindModuleImplementing<ModuleWheelBrakes>();
+                if (steer != null && steer.steeringEnabled) sum += 1000f * idx;
+                if (brakes != null) sum += brakes.brakeTweakable * idx;
+                idx++;
+            }
+
+            return sum;
+        }
+
+        private static void ApplyFixToPart(Part part, GearFixAction fix, HashSet<int> touched)
+        {
+            bool changed = false;
+            if (fix.ChangeSteering)
+            {
+                ModuleWheelSteering steer = part.FindModuleImplementing<ModuleWheelSteering>();
+                if (steer != null && steer.steeringEnabled != fix.TargetSteeringEnabled)
+                {
+                    steer.steeringEnabled = fix.TargetSteeringEnabled;
+                    changed = true;
+                }
+            }
+
+            if (fix.ChangeBrakes)
+            {
+                ModuleWheelBrakes brakes = part.FindModuleImplementing<ModuleWheelBrakes>();
+                if (brakes != null && Mathf.Abs(brakes.brakeTweakable - (float)fix.TargetBrakePercent) > 0.5f)
+                {
+                    brakes.brakeTweakable = (float)fix.TargetBrakePercent;
+                    changed = true;
+                }
+            }
+
+            if (changed) touched.Add(part.GetInstanceID());
+        }
+
+        private static float GetPartBottomY(Part part)
+        {
+            Bounds[] bounds = PartGeometryUtil.GetPartRendererBounds(part);
+            if (bounds == null || bounds.Length == 0) return part.transform.position.y;
+
+            float minY = float.MaxValue;
+            for (int i = 0; i < bounds.Length; i++)
+            {
+                if (bounds[i].min.y < minY) minY = bounds[i].min.y;
+            }
+            return minY < float.MaxValue ? minY : part.transform.position.y;
+        }
+
+        private static bool IsLaunchClamp(Part part)
+        {
+            if (part.Modules == null) return false;
+            for (int i = 0; i < part.Modules.Count; i++)
+            {
+                if (part.Modules[i] is LaunchClamp) return true;
+            }
+            return false;
+        }
+    }
+}
