@@ -1,4 +1,11 @@
 <Project>
+  <!-- Valida que KspDir foi configurado localmente antes de compilar projetos que dependem das DLLs do KSP -->
+  <Target Name="CheckKspDirConfigured"
+          BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(KspDeploySubdir)' != '' And !Exists('$(KspManagedDir)\Assembly-CSharp.dll')">
+    <Error Text="[KSPCopilot] KSP directory not found ('$(KspManagedDir)'). Copy Directory.Build.props.user.example to Directory.Build.props.user (gitignored) and set &lt;KspDir&gt;, or define the KSP_DIR environment variable." />
+  </Target>
+
   <!-- Deploy automatico das DLLs compiladas para <KspDir>\GameData\KSPCopilot\<KspDeploySubdir> -->
   <Target Name="DeployToKspGameData"
           AfterTargets="Build"

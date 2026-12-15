@@ -1,10 +1,10 @@
 <Project>
-  <!-- Importa configuracao local ignorada pelo Git (caminho do KSP_Dev nesta maquina) -->
+  <!-- Importa configuracao local ignorada pelo Git (caminho da instalacao local do KSP) -->
   <Import Project="$(MSBuildThisFileDirectory)Directory.Build.props.user"
           Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.props.user')" />
 
   <PropertyGroup>
-    <!-- Fallback padrao caso Directory.Build.props.user ainda nao exista -->
+    <!-- Fallback via variavel de ambiente KSP_DIR caso Directory.Build.props.user nao exista -->
     <KspDir Condition="'$(KspDir)' == '' And '$(KSP_DIR)' != ''">$(KSP_DIR)</KspDir>
     <KspManagedDir>$(KspDir)\KSP_x64_Data\Managed</KspManagedDir>
     <KspGameDataDir>$(KspDir)\GameData</KspGameDataDir>
