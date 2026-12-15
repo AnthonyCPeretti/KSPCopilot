@@ -200,7 +200,7 @@ namespace KSPCopilot.GearCheck
                                 break;
                         }
 
-                        GUILayout.Label(statusTag, statusStyle, GUILayout.Width(52f));
+                        GUILayout.Label(statusTag, statusStyle, GUILayout.Width(60f));
                         GUILayout.Label(check.Title, CopilotTheme.LabelStyle);
                         GUILayout.FlexibleSpace();
 

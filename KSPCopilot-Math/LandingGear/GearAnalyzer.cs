@@ -221,8 +221,11 @@ namespace KSPCopilot.Math.LandingGear
                 }
             }
 
+            string loadAdvice = loadSeverity == GearSeverity.Danger
+                ? "Suba 1 tier de trem de pouso ou adicione mais rodas principais."
+                : (loadSeverity == GearSeverity.Warning ? "Pouse suave ou considere um tier maior para mais folga." : "");
             var checks = new List<GearCheckItem>();
-            checks.Add(new GearCheckItem("load", "Carga e Distribuicao", loadSeverity, loadSummary, "", loadFlagged));
+            checks.Add(new GearCheckItem("load", "Carga e Distribuicao", loadSeverity, loadSummary, loadAdvice, loadFlagged));
 
             bool hasNonLegWheels = false;
             for (int i = 0; i < unitCount; i++)
@@ -267,9 +270,12 @@ namespace KSPCopilot.Math.LandingGear
                 alignSeverity = GearSeverity.Good;
                 alignSummary = "Rodas alinhadas (max " + worstTilt.ToString("0.0") + "°)";
             }
+            string alignAdvice = alignSeverity != GearSeverity.Good
+                ? "Use Rotacao [3] no modo Absoluto [F] para deixar a roda reta em 0°."
+                : "";
             if (hasNonLegWheels)
             {
-                checks.Add(new GearCheckItem("alignment", "Alinhamento (Camber/Toe)", alignSeverity, alignSummary, "", alignFlagged));
+                checks.Add(new GearCheckItem("alignment", "Alinhamento (Camber/Toe)", alignSeverity, alignSummary, alignAdvice, alignFlagged));
             }
             var comFlagged = new List<int>();
             GearSeverity comSeverity;
@@ -319,9 +325,17 @@ namespace KSPCopilot.Math.LandingGear
                 comSeverity = GearSeverity.Good;
                 comSummary = "N/A";
             }
+            string comAdvice = "";
+            if (comSeverity == GearSeverity.Danger && layout == GearLayoutType.Tricycle)
+                comAdvice = "Use Mover [2] para puxar as rodas principais logo atras da esfera amarela (CoM).";
+            else if (comSeverity == GearSeverity.Warning && layout == GearLayoutType.Tricycle)
+                comAdvice = "Aproxime as rodas principais para mais perto atras do CoM para ganhar alavanca.";
+            else if (comSeverity == GearSeverity.Danger && layout == GearLayoutType.Taildragger)
+                comAdvice = "Mova as rodas principais para a frente da esfera amarela (CoM).";
+
             if (input.IsSph && (layout == GearLayoutType.Tricycle || layout == GearLayoutType.Taildragger) && mainCount > 0)
             {
-                checks.Add(new GearCheckItem("com", "Posicao vs CoM", comSeverity, comSummary, "", comFlagged));
+                checks.Add(new GearCheckItem("com", "Posicao vs CoM", comSeverity, comSummary, comAdvice, comFlagged));
             }
 
             var pitchFlagged = new List<int>();
@@ -365,9 +379,17 @@ namespace KSPCopilot.Math.LandingGear
                 pitchSeverity = GearSeverity.Good;
                 pitchSummary = "N/A";
             }
+            string pitchAdvice = "";
+            if (pitchSeverity != GearSeverity.Good)
+            {
+                pitchAdvice = runwayPitchDeg < 0.0
+                    ? "Use Mover [2] para descer a roda do nariz ou subir as traseiras ate 0° a +2°."
+                    : "Use Mover [2] para subir a roda do nariz ou descer as traseiras ate 0° a +3°.";
+            }
+
             if (input.IsSph && noseCount > 0 && mainCount > 0)
             {
-                checks.Add(new GearCheckItem("pitch", "Nivelamento na Pista", pitchSeverity, pitchSummary, "", pitchFlagged));
+                checks.Add(new GearCheckItem("pitch", "Nivelamento na Pista", pitchSeverity, pitchSummary, pitchAdvice, pitchFlagged));
             }
 
             var tailstrikeFlagged = new List<int>();
@@ -407,9 +429,12 @@ namespace KSPCopilot.Math.LandingGear
                 tailstrikeSeverity = GearSeverity.Good;
                 tailstrikeSummary = "N/A";
             }
+            string tailAdvice = tailstrikeSeverity != GearSeverity.Good
+                ? "Desca um pouco as rodas principais ou recue-as mais perto da cauda (meta >= 10°)."
+                : "";
             if (!double.IsNaN(tailstrikeMarginDeg))
             {
-                checks.Add(new GearCheckItem("tailstrike", "Margem de Tailstrike", tailstrikeSeverity, tailstrikeSummary, "", tailstrikeFlagged));
+                checks.Add(new GearCheckItem("tailstrike", "Margem de Tailstrike", tailstrikeSeverity, tailstrikeSummary, tailAdvice, tailstrikeFlagged));
             }
 
             var trackFlagged = new List<int>();
@@ -486,9 +511,17 @@ namespace KSPCopilot.Math.LandingGear
                 trackSeverity = GearSeverity.Good;
                 trackSummary = "N/A";
             }
+            string trackAdvice = "";
+            if (trackSeverity != GearSeverity.Good)
+            {
+                trackAdvice = input.IsSph
+                    ? "Afaste um pouco as rodas principais para fora (meta >= 35°)."
+                    : "Monte as pernas mais abertas ou baixe o CoM (meta >= 28°).";
+            }
+
             if (!double.IsNaN(tipOverAngleDeg))
             {
-                checks.Add(new GearCheckItem("track", "Bitola / Estabilidade", trackSeverity, trackSummary, "", trackFlagged));
+                checks.Add(new GearCheckItem("track", "Bitola / Estabilidade", trackSeverity, trackSummary, trackAdvice, trackFlagged));
             }
             var controlsFlagged = new List<int>();
             var suggestedFixes = new List<GearFixAction>();
@@ -559,9 +592,12 @@ namespace KSPCopilot.Math.LandingGear
                 controlsSeverity = GearSeverity.Good;
                 controlsSummary = "Direcao e freios corretos";
             }
+            string ctrlAdvice = controlsSeverity != GearSeverity.Good
+                ? "Clique em 'Corrigir Direcao/Freios' abaixo para ajustar automaticamente."
+                : "";
             if (input.IsSph && hasNonLegWheels)
             {
-                checks.Add(new GearCheckItem("controls", "Direcao e Freios", controlsSeverity, controlsSummary, "", controlsFlagged));
+                checks.Add(new GearCheckItem("controls", "Direcao e Freios", controlsSeverity, controlsSummary, ctrlAdvice, controlsFlagged));
             }
 
             var legClearanceFlagged = new List<int>();
@@ -607,9 +643,12 @@ namespace KSPCopilot.Math.LandingGear
                 legClearanceSeverity = GearSeverity.Good;
                 legClearanceSummary = "N/A";
             }
+            string clearAdvice = legClearanceSeverity != GearSeverity.Good
+                ? "Desca as pernas de pouso com Mover [2] para ficarem abaixo do bocal do motor."
+                : "";
             if (!input.IsSph && layout == GearLayoutType.Legs && !double.IsNaN(input.LowestEngineYBelowComMeters))
             {
-                checks.Add(new GearCheckItem("leg_clearance", "Clearance do Motor", legClearanceSeverity, legClearanceSummary, "", legClearanceFlagged));
+                checks.Add(new GearCheckItem("leg_clearance", "Clearance do Motor", legClearanceSeverity, legClearanceSummary, clearAdvice, legClearanceFlagged));
             }
 
             int dangerCount = 0, warningCount = 0;
