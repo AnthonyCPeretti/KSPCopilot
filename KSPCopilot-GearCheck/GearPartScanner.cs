@@ -86,11 +86,13 @@ namespace KSPCopilot.GearCheck
                 }
                 if (wt == null) wt = p.transform;
 
-                float suspDist = susp != null ? susp.suspensionDistance : 0f;
+                // No Editor do KSP, groundHeightOffset e o valor oficial da Squad da origem da peca ate o contato real do pneu/pe na pista.
                 Vector3 contactPos;
-                if (wt != p.transform)
+                if (wb.groundHeightOffset > 0.01f)
                 {
-                    contactPos = wt.TransformPoint(wb.center) - wt.up * (wb.radius + suspDist);
+                    Vector3 downAxis = wt.up.sqrMagnitude > 0.0001f ? -wt.up.normalized : Vector3.down;
+                    if (Vector3.Dot(downAxis, Vector3.down) < 0.25f) downAxis = Vector3.down;
+                    contactPos = p.transform.position + downAxis * wb.groundHeightOffset;
                 }
                 else
                 {
