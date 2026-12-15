@@ -306,6 +306,7 @@ namespace KSPCopilot.VabTrafficLight
 
             double totalMassTon = VabStageMassEstimator.EstimateStageMasses(ship, _stageMasses, _engineStages);
             double launchLiquidPropTon = VabStageMassEstimator.EstimateLaunchStageLiquidPropellantMass(ship, launchStageCandidate);
+            _config.AltitudeMeters = altitudeMeters;
             _latestReport = TwrAnalyzer.Analyze(totalMassTon, gravityMs2, _engineSpecs, _stageMasses, _config, launchLiquidPropTon);
             _lastThrustPercentChecksum = ComputeCurrentLimiterChecksum();
 

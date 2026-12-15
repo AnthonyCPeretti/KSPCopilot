@@ -107,6 +107,12 @@ namespace KSPCopilot.Core.UI
             ClampToScreen();
             UpdateInputLock();
 
+            // Consome eventos de mouse/scroll sobre a janela para nao vazar ao Editor/Gizmo atras
+            if ((evt.type == EventType.MouseDown || evt.type == EventType.ScrollWheel) && GetLockRect().Contains(evt.mousePosition))
+            {
+                evt.Use();
+            }
+
             // Persiste a posicao somente para janelas arrastaveis quando solta o mouse apos arrastar
             if (!UseAnchoredPosition &&
                 evt.type == EventType.MouseUp &&
@@ -135,22 +141,30 @@ namespace KSPCopilot.Core.UI
 
         private void ClampToScreen()
         {
+            float effectiveHeight = Mathf.Max(WindowRect.height, _lastKnownHeight);
             float maxX = Mathf.Max(0f, Screen.width - WindowRect.width);
-            float maxY = Mathf.Max(0f, Screen.height - 40f);
+            float maxY = Mathf.Max(0f, Screen.height - effectiveHeight);
             WindowRect.x = Mathf.Clamp(WindowRect.x, 0f, maxX);
             WindowRect.y = Mathf.Clamp(WindowRect.y, 0f, maxY);
+        }
+
+        private Rect GetLockRect()
+        {
+            float effectiveHeight = Mathf.Max(WindowRect.height, _lastKnownHeight);
+            return new Rect(WindowRect.x - 4f, WindowRect.y - 4f, WindowRect.width + 8f, effectiveHeight + 8f);
         }
 
         private void UpdateInputLock()
         {
             Vector2 guiMouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-            bool hovered = WindowRect.Contains(guiMouse);
+            bool hovered = GetLockRect().Contains(guiMouse);
 
             if (hovered && !_hasLock)
             {
+                // ControlTypes.All bloqueia gizmos de rotacao/movimento, cliques em pecas e camera no Editor sem bloquear IMGUI
                 ControlTypes lockMask = HighLogic.LoadedSceneIsEditor
-                    ? ControlTypes.EDITOR_LOCK
-                    : (ControlTypes.CAMERACONTROLS | ControlTypes.UI);
+                    ? ControlTypes.All
+                    : (ControlTypes.CAMERACONTROLS | ControlTypes.UI | ControlTypes.GUI);
 
                 InputLockManager.SetControlLock(lockMask, _inputLockId);
                 _hasLock = true;

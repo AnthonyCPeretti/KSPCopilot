@@ -22,6 +22,7 @@ namespace KSPCopilot.Math.Propulsion
     public sealed class TwrConfig
     {
         public VehicleMode Mode { get; set; } = VehicleMode.Rocket;
+        public double AltitudeMeters { get; set; } = 0.0;
         public double TargetTwr { get; set; } = 1.50;
         public double SafetyMarginPercent { get; set; } = 5.0;
         public double MinSrbLimiterPercent { get; set; } = 20.0;

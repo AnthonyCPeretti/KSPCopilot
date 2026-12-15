@@ -231,6 +231,28 @@ namespace KSPCopilot.Math.Tests
             Assert.Equal("ALTA PERFORMANCE", report.Headline);
             Assert.False(report.Suggestion.HasSuggestion);
         }
+
+        [Fact]
+        public void Analyze_AircraftMode_At10KmAltitude_UsesCruiseLabelNotRunway()
+        {
+            var engines = new List<EngineSpec>
+            {
+                new EngineSpec(1, "Panther L", 1, false, true, 100.0, 24.15, 24.15, 0.0, 0.0, true),
+                new EngineSpec(2, "Panther R", 1, false, true, 100.0, 24.15, 24.15, 0.0, 0.0, true)
+            };
+
+            var config = new TwrConfig
+            {
+                Mode = VehicleMode.Aircraft,
+                AltitudeMeters = 10000.0
+            };
+
+            VabTwrReport report = TwrAnalyzer.Analyze(16.47, PhysicsConstants.StandardGravity, engines, null, config);
+
+            Assert.Equal(TwrStatus.YellowLow, report.Status);
+            Assert.Equal("CRUZEIRO LEVE", report.Headline);
+            Assert.DoesNotContain("pista", report.Advice, System.StringComparison.OrdinalIgnoreCase);
+        }
     }
 }
 

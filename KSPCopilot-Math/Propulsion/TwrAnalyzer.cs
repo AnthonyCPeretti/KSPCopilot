@@ -549,26 +549,52 @@ namespace KSPCopilot.Math.Propulsion
         {
             if (config != null && config.Mode == VehicleMode.Aircraft)
             {
+                bool inFlightAltitude = config.AltitudeMeters > 500.0;
                 switch (report.Status)
                 {
                     case TwrStatus.CannotLift:
-                        report.Headline = "EMPUXO INSUFICIENTE";
-                        report.Advice = "TWR < 0.25 — difícil acelerar na pista mesmo com boa sustentação.";
+                        if (inFlightAltitude && report.CurrentThrustKN <= 0.01)
+                        {
+                            report.Headline = "SEM AR / FLAMEOUT";
+                            report.Advice = "Motores a jato não geram empuxo nesta altitude — requer motor foguete/RAPIER.";
+                        }
+                        else if (inFlightAltitude)
+                        {
+                            report.Headline = "EMPUXO FRACO";
+                            report.Advice = "TWR < 0.25 nesta altitude — difícil sustentar velocidade ou subir.";
+                        }
+                        else
+                        {
+                            report.Headline = "EMPUXO INSUFICIENTE";
+                            report.Advice = "TWR < 0.25 — difícil acelerar na pista mesmo com boa sustentação.";
+                        }
                         break;
                     case TwrStatus.YellowLow:
-                        report.Headline = "PISTA LONGA";
-                        report.Advice = "Decola horizontalmente, mas exige pista longa e boa área de asa.";
+                        if (inFlightAltitude)
+                        {
+                            report.Headline = "CRUZEIRO LEVE";
+                            report.Advice = "Mantém voo nivelado nesta altitude, mas com pouca sobra para subir.";
+                        }
+                        else
+                        {
+                            report.Headline = "PISTA LONGA";
+                            report.Advice = "Decola horizontalmente, mas exige pista longa e boa área de asa.";
+                        }
                         break;
                     case TwrStatus.Green:
                         if (report.CurrentTwr >= 1.0)
                         {
-                            report.Headline = "ALTA PERFORMANCE";
-                            report.Advice = "TWR ≥ 1.00 — potência de caça (capaz de acelerar subindo na vertical).";
+                            report.Headline = inFlightAltitude ? "EMPUXO SOBRANDO" : "ALTA PERFORMANCE";
+                            report.Advice = inFlightAltitude
+                                ? "TWR ≥ 1.00 nesta altitude — acelera forte mesmo em subida íngreme."
+                                : "TWR ≥ 1.00 — potência de caça (capaz de acelerar subindo na vertical).";
                         }
                         else
                         {
-                            report.Headline = "CRUZEIRO / SSTO";
-                            report.Advice = "Boa relação empuxo/peso para decolagem horizontal na pista.";
+                            report.Headline = inFlightAltitude ? "CRUZEIRO FORTE" : "CRUZEIRO / SSTO";
+                            report.Advice = inFlightAltitude
+                                ? "Boa aceleração e sustentação de subida nesta altitude."
+                                : "Boa relação empuxo/peso para decolagem horizontal na pista.";
                         }
                         break;
                     default:

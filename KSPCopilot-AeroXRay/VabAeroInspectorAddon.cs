@@ -314,13 +314,6 @@ namespace KSPCopilot.AeroXRay
         {
             if (part.DragCubes == null) return 0.0;
 
-            float[] areas = part.DragCubes.WeightedArea;
-            float[] drags = part.DragCubes.WeightedDrag;
-            if (areas == null || drags == null || areas.Length < 6 || drags.Length < 6)
-            {
-                return 0.0;
-            }
-
             // Determina qual face do DragCube (0=XP, 1=XN, 2=YP, 3=YN, 4=ZP, 5=ZN) encara o fluxo frontal
             Vector3 localFwd = part.transform.InverseTransformDirection(forwardAxis);
             int faceIdx = DragFaceYp;
@@ -341,8 +334,51 @@ namespace KSPCopilot.AeroXRay
                 faceIdx = localFwd.z >= 0f ? 4 : 5;
             }
 
-            double area = areas[faceIdx];
-            double cd = drags[faceIdx];
+            double area = 0.0;
+            double cd = 0.0;
+            float[] areas = part.DragCubes.WeightedArea;
+            float[] drags = part.DragCubes.WeightedDrag;
+            if (areas != null && drags != null && areas.Length >= 6 && drags.Length >= 6)
+            {
+                area = areas[faceIdx];
+                cd = drags[faceIdx];
+            }
+
+            // Fallback no Editor quando WeightedArea ainda nao foi calculado (ex.: nave recem-carregada no SPH)
+            if ((area <= 0.0 || cd <= 0.0) && part.DragCubes.Cubes != null && part.DragCubes.Cubes.Count > 0)
+            {
+                double weightSum = 0.0;
+                double wArea = 0.0;
+                double wCd = 0.0;
+                for (int i = 0; i < part.DragCubes.Cubes.Count; i++)
+                {
+                    DragCube c = part.DragCubes.Cubes[i];
+                    if (c == null || c.Area == null || c.Drag == null || c.Area.Length < 6 || c.Drag.Length < 6) continue;
+                    double w = c.Weight > 0f ? c.Weight : 0.0;
+                    if (w > 0.0)
+                    {
+                        wArea += c.Area[faceIdx] * w;
+                        wCd += c.Drag[faceIdx] * w;
+                        weightSum += w;
+                    }
+                }
+
+                if (weightSum > 0.0)
+                {
+                    area = wArea / weightSum;
+                    cd = wCd / weightSum;
+                }
+                else
+                {
+                    DragCube first = part.DragCubes.Cubes[0];
+                    if (first != null && first.Area != null && first.Drag != null && first.Area.Length >= 6 && first.Drag.Length >= 6)
+                    {
+                        area = first.Area[faceIdx];
+                        cd = first.Drag[faceIdx];
+                    }
+                }
+            }
+
             if (area <= 0.0 || cd <= 0.0) return 0.0;
 
             return area * cd;

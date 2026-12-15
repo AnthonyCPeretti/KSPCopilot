@@ -24,7 +24,7 @@ namespace KSPCopilot.GearCheck
             Action onToggleHighlight,
             Action<string> onSelectBody,
             Action<int> onCycleBody)
-            : base("gear_check", "Trem de Pouso — Editor", 660f, 380f, 350f, 120f)
+            : base("gear_check", "Trem de Pouso — Editor", 300f, 80f, 340f, 120f)
         {
             _onApplyFixes = onApplyFixes;
             _onToggleHighlight = onToggleHighlight;
