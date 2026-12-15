@@ -14,6 +14,8 @@ namespace KSPCopilot.Core
     {
         public const string ModVersion = "0.2.0";
 
+        public static bool IsHubVisible { get; private set; }
+
         private ApplicationLauncherButton _toolbarButton;
         private CopilotHubWindow _hubWindow;
         private bool _toolbarEventsHooked;
@@ -26,7 +28,7 @@ namespace KSPCopilot.Core
             GameEvents.onGUIApplicationLauncherReady.Add(OnAppLauncherReady);
             GameEvents.onGUIApplicationLauncherDestroyed.Add(OnAppLauncherDestroyed);
             GameEvents.onGameSceneLoadRequested.Add(OnSceneChange);
-            GameEvents.onLevelWasLoaded.Add(OnLevelWasLoaded);
+            GameEvents.onLevelWasLoaded.Add(HandleLevelWasLoaded);
             GameEvents.onHideUI.Add(OnHideUI);
             GameEvents.onShowUI.Add(OnShowUI);
             _toolbarEventsHooked = true;
@@ -41,11 +43,12 @@ namespace KSPCopilot.Core
                 GameEvents.onGUIApplicationLauncherReady.Remove(OnAppLauncherReady);
                 GameEvents.onGUIApplicationLauncherDestroyed.Remove(OnAppLauncherDestroyed);
                 GameEvents.onGameSceneLoadRequested.Remove(OnSceneChange);
-                GameEvents.onLevelWasLoaded.Remove(OnLevelWasLoaded);
+                GameEvents.onLevelWasLoaded.Remove(HandleLevelWasLoaded);
                 GameEvents.onHideUI.Remove(OnHideUI);
                 GameEvents.onShowUI.Remove(OnShowUI);
             }
 
+            IsHubVisible = false;
             RemoveToolbarButton();
             if (_hubWindow != null) _hubWindow.Cleanup();
         }
@@ -66,6 +69,7 @@ namespace KSPCopilot.Core
         private void OnSceneChange(GameScenes scene)
         {
             CopilotWindowBase.IsSceneTransitioning = true;
+            IsHubVisible = false;
 
             if (_hubWindow != null)
             {
@@ -79,7 +83,7 @@ namespace KSPCopilot.Core
             }
         }
 
-        private void OnLevelWasLoaded(GameScenes scene)
+        private void HandleLevelWasLoaded(GameScenes scene)
         {
             CopilotWindowBase.IsSceneTransitioning = (scene == GameScenes.LOADING || scene == GameScenes.LOADINGBUFFER);
             CopilotWindowBase.IsHudHidden = false;
@@ -131,11 +135,13 @@ namespace KSPCopilot.Core
 
         private void OnToolbarToggleOn()
         {
+            IsHubVisible = true;
             if (_hubWindow != null) _hubWindow.IsVisible = true;
         }
 
         private void OnToolbarToggleOff()
         {
+            IsHubVisible = false;
             if (_hubWindow != null)
             {
                 _hubWindow.IsVisible = false;
@@ -145,6 +151,8 @@ namespace KSPCopilot.Core
 
         private sealed class CopilotHubWindow : CopilotWindowBase
         {
+            private int _lastShownCount = -1;
+
             public CopilotHubWindow()
                 : base("copilot_hub", "KSP Copilot  v" + ModVersion, 260f, 80f, 270f, 90f)
             {
@@ -195,6 +203,12 @@ namespace KSPCopilot.Core
                 if (shown == 0)
                 {
                     GUILayout.Label("Nenhum modulo ativo para esta cena.", CopilotTheme.MutedLabelStyle);
+                }
+
+                if (shown != _lastShownCount)
+                {
+                    _lastShownCount = shown;
+                    InvalidateLayout();
                 }
             }
         }

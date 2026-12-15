@@ -25,6 +25,8 @@ namespace KSPCopilot.AeroXRay
         private bool _highlightEnabled;
         private bool _consumerRegistered;
         private float _nextHighlightRefreshTime;
+        private float _nextBadgeRefreshTime;
+        private string _cachedStatusBadge = "Aguardando voo";
 
         public string Id { get { return ModuleId; } }
         public string DisplayName { get { return "Raio-X Aero (Voo)"; } }
@@ -52,13 +54,24 @@ namespace KSPCopilot.AeroXRay
         {
             get
             {
-                FlightTelemetryService tel = FlightTelemetryService.Instance;
-                if (tel == null) return "Aguardando voo";
-                if (tel.HasAscentFinished && tel.ReportCard != null)
+                if (Time.unscaledTime >= _nextBadgeRefreshTime)
                 {
-                    return string.Format("Boletim: {0:F0} m/s", tel.ReportCard.TotalLossMs);
+                    _nextBadgeRefreshTime = Time.unscaledTime + 0.4f;
+                    FlightTelemetryService tel = FlightTelemetryService.Instance;
+                    if (tel == null)
+                    {
+                        _cachedStatusBadge = "Aguardando voo";
+                    }
+                    else if (tel.HasAscentFinished && tel.ReportCard != null)
+                    {
+                        _cachedStatusBadge = string.Format("Boletim: {0:F0} m/s", tel.ReportCard.TotalLossMs);
+                    }
+                    else
+                    {
+                        _cachedStatusBadge = string.Format("Arrasto {0:F1} kN", tel.TotalDragKN);
+                    }
                 }
-                return string.Format("Arrasto {0:F1} kN", tel.TotalDragKN);
+                return _cachedStatusBadge;
             }
         }
 

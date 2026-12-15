@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KSPCopilot.Core;
 using KSPCopilot.Core.Modules;
 using KSPCopilot.Core.Settings;
 using KSPCopilot.Core.Visuals;
@@ -16,10 +17,12 @@ namespace KSPCopilot.GearCheck
         private const string PrefBody = "gear_check_body";
 
         private readonly Dictionary<int, Part> _partsByKey = new Dictionary<int, Part>(64);
+        private readonly List<GearPartScanner.WheelControlCache> _wheelControlCache = new List<GearPartScanner.WheelControlCache>(16);
         private readonly List<Part> _rankedHighlightParts = new List<Part>(3);
 
         private GearCheckWindow _window;
         private GearInspectionReport _report;
+        private string _cachedStatusBadge = "Sem trem de pouso";
         private CelestialBody _selectedBody;
         private bool _highlightEnabled;
         private bool _dirty = true;
@@ -59,15 +62,7 @@ namespace KSPCopilot.GearCheck
 
         public string StatusBadge
         {
-            get
-            {
-                if (_report == null || _report.UnitCount == 0) return "Sem trem de pouso";
-                if (_report.DangerCount > 0)
-                    return string.Format("{0} erro(s), {1} aviso(s)", _report.DangerCount, _report.WarningCount);
-                if (_report.WarningCount > 0)
-                    return string.Format("{0} aviso(s)", _report.WarningCount);
-                return string.Format("OK ({0} un.)", _report.UnitCount);
-            }
+            get { return _cachedStatusBadge; }
         }
 
         private void Start()
@@ -101,13 +96,14 @@ namespace KSPCopilot.GearCheck
             if (!string.IsNullOrEmpty(_lastFeedback) && Time.unscaledTime - _lastFeedbackTime > 4f)
             {
                 _lastFeedback = null;
-                if (_window != null) _window.LastActionFeedback = null;
+                if (_window != null) _window.SetFeedback(null);
             }
 
-            if (IsVisible && Time.unscaledTime >= _nextChecksumTime)
+            bool isVisible = IsVisible;
+            if (isVisible && Time.unscaledTime >= _nextChecksumTime)
             {
                 _nextChecksumTime = Time.unscaledTime + 0.4f;
-                float checksum = GearPartScanner.ComputeControlsChecksum(_partsByKey);
+                float checksum = GearPartScanner.ComputeControlsChecksum(_wheelControlCache);
                 if (Mathf.Abs(checksum - _lastChecksum) > 0.001f)
                 {
                     _lastChecksum = checksum;
@@ -115,7 +111,8 @@ namespace KSPCopilot.GearCheck
                 }
             }
 
-            if (_dirty && Time.unscaledTime >= _nextAllowedInspectTime)
+            bool shouldRun = isVisible || _highlightEnabled || CopilotCoreBootstrap.IsHubVisible;
+            if (_dirty && shouldRun && Time.unscaledTime >= _nextAllowedInspectTime)
             {
                 _dirty = false;
                 _nextAllowedInspectTime = Time.unscaledTime + 0.15f;
@@ -162,18 +159,29 @@ namespace KSPCopilot.GearCheck
             CelestialBody body = _selectedBody ?? FlightGlobals.GetHomeBody();
             double gravityMs2 = body != null ? body.GeeASL * 9.80665 : 9.80665;
 
-            GearInspectionInput input = GearPartScanner.ScanShip(ship, isSph, gravityMs2, _partsByKey);
+            GearInspectionInput input = GearPartScanner.ScanShip(ship, isSph, gravityMs2, _partsByKey, _wheelControlCache);
             _report = GearAnalyzer.Analyze(input);
-            _lastChecksum = GearPartScanner.ComputeControlsChecksum(_partsByKey);
+            _lastChecksum = GearPartScanner.ComputeControlsChecksum(_wheelControlCache);
+            UpdateCachedBadge();
 
             if (_window != null)
             {
-                _window.Report = _report;
-                _window.SelectedBody = body;
-                _window.HighlightEnabled = _highlightEnabled;
+                _window.SetState(_report, body, _highlightEnabled);
             }
 
             ApplyHighlightIfNeeded();
+        }
+
+        private void UpdateCachedBadge()
+        {
+            if (_report == null || _report.UnitCount == 0)
+                _cachedStatusBadge = "Sem trem de pouso";
+            else if (_report.DangerCount > 0)
+                _cachedStatusBadge = string.Format("{0} erro(s), {1} aviso(s)", _report.DangerCount, _report.WarningCount);
+            else if (_report.WarningCount > 0)
+                _cachedStatusBadge = string.Format("{0} aviso(s)", _report.WarningCount);
+            else
+                _cachedStatusBadge = string.Format("OK ({0} un.)", _report.UnitCount);
         }
 
         private void ApplySuggestedFixes()
@@ -254,7 +262,7 @@ namespace KSPCopilot.GearCheck
         {
             _lastFeedback = msg;
             _lastFeedbackTime = Time.unscaledTime;
-            if (_window != null) _window.LastActionFeedback = msg;
+            if (_window != null) _window.SetFeedback(msg);
         }
     }
 }

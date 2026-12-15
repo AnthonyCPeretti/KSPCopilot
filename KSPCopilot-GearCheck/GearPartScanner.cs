@@ -9,13 +9,24 @@ namespace KSPCopilot.GearCheck
 {
     internal static class GearPartScanner
     {
+        internal struct WheelControlCache
+        {
+            public ModuleWheelSteering Steering;
+            public ModuleWheelBrakes Brakes;
+        }
+
+        private static readonly HashSet<int> WheelPartKeysBuffer = new HashSet<int>();
+        private static readonly HashSet<int> TouchedBuffer = new HashSet<int>();
+
         public static GearInspectionInput ScanShip(
             ShipConstruct ship,
             bool isSph,
             double gravityMs2,
-            Dictionary<int, Part> partsByKey)
+            Dictionary<int, Part> partsByKey,
+            List<WheelControlCache> controlCache = null)
         {
             partsByKey.Clear();
+            if (controlCache != null) controlCache.Clear();
             if (ship == null || ship.Parts == null || ship.Parts.Count == 0)
             {
                 return new GearInspectionInput(isSph, 0.0, gravityMs2);
@@ -52,7 +63,8 @@ namespace KSPCopilot.GearCheck
 
             // 2) Coleta rodas e pernas de pouso (ModuleWheelBase)
             var units = new List<GearUnitSpec>(16);
-            var wheelPartKeys = new HashSet<int>();
+            WheelPartKeysBuffer.Clear();
+            HashSet<int> wheelPartKeys = WheelPartKeysBuffer;
             double mainZSum = 0.0;
             int mainZCount = 0;
             double minWheelZ = double.MaxValue;
@@ -78,6 +90,11 @@ namespace KSPCopilot.GearCheck
                 ModuleWheelDamage dmg = p.FindModuleImplementing<ModuleWheelDamage>();
                 ModuleWheelSteering steer = p.FindModuleImplementing<ModuleWheelSteering>();
                 ModuleWheelBrakes brakes = p.FindModuleImplementing<ModuleWheelBrakes>();
+
+                if (controlCache != null && (steer != null || brakes != null))
+                {
+                    controlCache.Add(new WheelControlCache { Steering = steer, Brakes = brakes });
+                }
 
                 Transform wt = wb.wheelColliderHost;
                 if (wt == null && !string.IsNullOrEmpty(wb.wheelColliderTransformName))
@@ -221,7 +238,8 @@ namespace KSPCopilot.GearCheck
         {
             if (fixes == null || fixes.Count == 0 || partsByKey == null) return 0;
 
-            var touched = new HashSet<int>();
+            TouchedBuffer.Clear();
+            HashSet<int> touched = TouchedBuffer;
             for (int i = 0; i < fixes.Count; i++)
             {
                 GearFixAction fix = fixes[i];
@@ -242,22 +260,17 @@ namespace KSPCopilot.GearCheck
             return touched.Count;
         }
 
-        public static float ComputeControlsChecksum(Dictionary<int, Part> partsByKey)
+        public static float ComputeControlsChecksum(IList<WheelControlCache> controlCache)
         {
-            if (partsByKey == null || partsByKey.Count == 0) return 0f;
+            if (controlCache == null || controlCache.Count == 0) return 0f;
 
             float sum = 0f;
-            int idx = 1;
-            foreach (KeyValuePair<int, Part> kv in partsByKey)
+            for (int i = 0; i < controlCache.Count; i++)
             {
-                Part p = kv.Value;
-                if (p == null) continue;
-
-                ModuleWheelSteering steer = p.FindModuleImplementing<ModuleWheelSteering>();
-                ModuleWheelBrakes brakes = p.FindModuleImplementing<ModuleWheelBrakes>();
-                if (steer != null && steer.steeringEnabled) sum += 1000f * idx;
-                if (brakes != null) sum += brakes.brakeTweakable * idx;
-                idx++;
+                WheelControlCache entry = controlCache[i];
+                int idx = i + 1;
+                if (entry.Steering != null && entry.Steering.steeringEnabled) sum += 1000f * idx;
+                if (entry.Brakes != null) sum += entry.Brakes.brakeTweakable * idx;
             }
 
             return sum;

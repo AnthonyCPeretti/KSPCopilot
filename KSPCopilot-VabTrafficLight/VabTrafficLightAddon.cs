@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KSPCopilot.Core;
 using KSPCopilot.Core.Modules;
 using KSPCopilot.Core.Propulsion;
 using KSPCopilot.Core.Settings;
@@ -31,6 +32,7 @@ namespace KSPCopilot.VabTrafficLight
         private readonly TwrConfig _config = new TwrConfig();
         private VabTrafficLightWindow _window;
         private VabTwrReport _latestReport;
+        private string _cachedStatusBadge = "Sem motores";
 
         private CelestialBody _selectedBody;
         private int _selectedAltitudePreset; // 0 = 0km, 1 = 10km, 2 = 25km, 3 = Vac
@@ -61,14 +63,7 @@ namespace KSPCopilot.VabTrafficLight
 
         public string StatusBadge
         {
-            get
-            {
-                if (_latestReport == null || _latestReport.Status == TwrStatus.NoEngines)
-                {
-                    return "Sem motores";
-                }
-                return string.Format("TWR {0:F2} ({1})", _latestReport.CurrentTwr, _latestReport.Headline);
-            }
+            get { return _cachedStatusBadge; }
         }
 
         private void Start()
@@ -108,11 +103,13 @@ namespace KSPCopilot.VabTrafficLight
         {
             if (_window != null && !string.IsNullOrEmpty(_window.LastActionFeedback) && Time.unscaledTime >= _feedbackClearTime)
             {
-                _window.LastActionFeedback = string.Empty;
+                _window.SetFeedback(string.Empty);
             }
 
+            bool isVisible = _window != null && _window.IsVisible;
+
             // Detecta arraste manual do slider Thrust Limiter no PAW (que as vezes nao dispara onEditorShipModified)
-            if (_window != null && _window.IsVisible && !_dirty && Time.unscaledTime >= _nextSliderPollTime)
+            if (isVisible && !_dirty && Time.unscaledTime >= _nextSliderPollTime)
             {
                 _nextSliderPollTime = Time.unscaledTime + 0.35f;
                 float checksum = ComputeCurrentLimiterChecksum();
@@ -122,7 +119,8 @@ namespace KSPCopilot.VabTrafficLight
                 }
             }
 
-            if (_dirty && Time.unscaledTime >= _nextAllowedRecalcTime)
+            // Nao varre a nave em segundo plano se o painel e o Hub estiverem fechados
+            if (_dirty && (isVisible || CopilotCoreBootstrap.IsHubVisible) && Time.unscaledTime >= _nextAllowedRecalcTime)
             {
                 _dirty = false;
                 _nextAllowedRecalcTime = Time.unscaledTime + 0.12f;
@@ -315,13 +313,12 @@ namespace KSPCopilot.VabTrafficLight
 
         private void SyncWindowState(double altitudeMeters, double pressureAtm)
         {
+            _cachedStatusBadge = (_latestReport == null || _latestReport.Status == TwrStatus.NoEngines)
+                ? "Sem motores"
+                : string.Format("TWR {0:F2} ({1})", _latestReport.CurrentTwr, _latestReport.Headline);
+
             if (_window == null) return;
-            _window.CurrentReport = _latestReport;
-            _window.SelectedBody = _selectedBody;
-            _window.SelectedAltitudePreset = _selectedAltitudePreset;
-            _window.SelectedAltitudeMeters = altitudeMeters;
-            _window.SelectedPressureAtm = pressureAtm;
-            _window.Config = _config;
+            _window.SetState(_latestReport, _selectedBody, _selectedAltitudePreset, altitudeMeters, pressureAtm, _config);
         }
 
         private void ApplySuggestedThrustLimiter()
@@ -352,7 +349,7 @@ namespace KSPCopilot.VabTrafficLight
 
             if (_window != null)
             {
-                _window.LastActionFeedback = string.Format("Aplicado em {0} motor(es) do estagio S{1}.", updatedCount, launchStage);
+                _window.SetFeedback(string.Format("Aplicado em {0} motor(es) do estagio S{1}.", updatedCount, launchStage));
                 _feedbackClearTime = Time.unscaledTime + 4f;
             }
 

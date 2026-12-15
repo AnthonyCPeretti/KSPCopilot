@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KSPCopilot.Core;
 using KSPCopilot.Core.Modules;
 using KSPCopilot.Core.Settings;
 using KSPCopilot.Core.Visuals;
@@ -26,6 +27,7 @@ namespace KSPCopilot.AeroXRay
 
         private VabAeroWindow _window;
         private VabAeroInspectionReport _report;
+        private string _cachedStatusBadge = "Sem peças";
         private bool _highlightEnabled;
         private bool _dirty = true;
         private float _nextAllowedInspectTime;
@@ -60,15 +62,7 @@ namespace KSPCopilot.AeroXRay
 
         public string StatusBadge
         {
-            get
-            {
-                if (_report == null) return "Sem peças";
-                if (_report.OpenTopNodeCount > 0)
-                {
-                    return string.Format("{0} nó(s) aberto(s)", _report.OpenTopNodeCount);
-                }
-                return _report.StabilityStatus == AeroStabilityStatus.Good ? "Estabilidade OK" : _report.StabilityHeadline;
-            }
+            get { return _cachedStatusBadge; }
         }
 
         private void Start()
@@ -93,7 +87,8 @@ namespace KSPCopilot.AeroXRay
 
         private void Update()
         {
-            if (_dirty && Time.unscaledTime >= _nextAllowedInspectTime)
+            bool shouldRun = IsVisible || _highlightEnabled || CopilotCoreBootstrap.IsHubVisible;
+            if (_dirty && shouldRun && Time.unscaledTime >= _nextAllowedInspectTime)
             {
                 _dirty = false;
                 _nextAllowedInspectTime = Time.unscaledTime + 0.15f;
@@ -153,7 +148,8 @@ namespace KSPCopilot.AeroXRay
             if (ship == null || ship.Parts == null || ship.Parts.Count == 0)
             {
                 _report = VabAeroInspector.Inspect(_partInfos);
-                if (_window != null) _window.Report = _report;
+                UpdateCachedBadge();
+                if (_window != null) _window.SetReport(_report);
                 PartHighlightService.ClearAll();
                 return;
             }
@@ -222,13 +218,32 @@ namespace KSPCopilot.AeroXRay
             }
 
             _report = VabAeroInspector.Inspect(_partInfos, isSph);
+            UpdateCachedBadge();
             if (_window != null)
             {
-                _window.Report = _report;
+                _window.SetReport(_report);
                 _window.HighlightEnabled = _highlightEnabled;
             }
 
             ApplyHighlightIfNeeded();
+        }
+
+        private void UpdateCachedBadge()
+        {
+            if (_report == null)
+            {
+                _cachedStatusBadge = "Sem peças";
+            }
+            else if (_report.OpenTopNodeCount > 0)
+            {
+                _cachedStatusBadge = string.Format("{0} nó(s) aberto(s)", _report.OpenTopNodeCount);
+            }
+            else
+            {
+                _cachedStatusBadge = _report.StabilityStatus == AeroStabilityStatus.Good
+                    ? "Estabilidade OK"
+                    : _report.StabilityHeadline;
+            }
         }
 
         private void ApplyHighlightIfNeeded()

@@ -8,8 +8,37 @@ namespace KSPCopilot.AeroXRay
 {
     internal sealed class FlightAeroWindow : CopilotWindowBase
     {
+        private static readonly string[] RankTags = { "#1", "#2", "#3" };
+        private static readonly string[] EmptyRankLabels = { "#1 — (sem dados)", "#2 — (sem dados)", "#3 — (sem dados)" };
+
         private readonly Action _onToggleHighlight;
         private readonly Action _onResetAscent;
+
+        // Strings cacheadas atualizadas a 5 Hz (0.20s) em vez de 120-240x/s no OnGUI
+        private float _nextTextRefreshTime;
+        private bool _hadReportCard;
+        private AscentReportCard _cachedCardRef;
+
+        private string _totalDragText = "0.00 kN";
+        private string _dynPressText = "0.00 kPa";
+        private string _aoaText = "0.0°";
+
+        private readonly bool[] _topHasData = new bool[3];
+        private readonly string[] _topTitles = { string.Empty, string.Empty, string.Empty };
+        private readonly string[] _topDragTexts = { string.Empty, string.Empty, string.Empty };
+        private readonly string[] _topShareTexts = { string.Empty, string.Empty, string.Empty };
+
+        private string _gravLossText = "0.0";
+        private string _dragLossText = "0.0";
+        private string _steerLossText = "0.0";
+        private string _totalLossText = "0.0";
+        private string _peakQText = "0.0 kPa";
+
+        private string _cardImpulsePeakText = string.Empty;
+        private string _cardGravText = string.Empty;
+        private string _cardDragText = string.Empty;
+        private string _cardSteerText = string.Empty;
+        private string _cardTotalText = string.Empty;
 
         public FlightTelemetryService Telemetry { get; set; }
         public bool HighlightEnabled { get; set; }
@@ -29,7 +58,10 @@ namespace KSPCopilot.AeroXRay
                 return;
             }
 
-            CopilotTheme.EnsureInitialized();
+            if (Event.current.type == EventType.Layout)
+            {
+                RefreshCachedStringsIfNeeded();
+            }
 
             DrawLiveDragSummary();
             GUILayout.Space(6);
@@ -44,6 +76,69 @@ namespace KSPCopilot.AeroXRay
             }
         }
 
+        private void RefreshCachedStringsIfNeeded()
+        {
+            bool hasCard = Telemetry.ReportCard != null;
+            if (hasCard != _hadReportCard)
+            {
+                _hadReportCard = hasCard;
+                InvalidateLayout();
+            }
+
+            if (hasCard && !ReferenceEquals(_cachedCardRef, Telemetry.ReportCard))
+            {
+                _cachedCardRef = Telemetry.ReportCard;
+                _cardImpulsePeakText = string.Format("{0:F1} kN·s  |  Q máx: {1:F1} kPa", _cachedCardRef.TopCumulativeImpulseKNs, _cachedCardRef.PeakDynamicPressureKpa);
+                _cardGravText = string.Format("Grav: {0:F1}", _cachedCardRef.GravityLossMs);
+                _cardDragText = string.Format("Arr: {0:F1}", _cachedCardRef.DragLossMs);
+                _cardSteerText = string.Format("Dir: {0:F1} m/s", _cachedCardRef.SteeringLossMs);
+                _cardTotalText = string.Format("{0:F1} m/s", _cachedCardRef.TotalLossMs);
+                InvalidateLayout();
+            }
+            else if (!hasCard)
+            {
+                _cachedCardRef = null;
+            }
+
+            if (Time.unscaledTime < _nextTextRefreshTime) return;
+            _nextTextRefreshTime = Time.unscaledTime + 0.20f;
+
+            _totalDragText = string.Format("{0:F2} kN", Telemetry.TotalDragKN);
+            _dynPressText = string.Format("{0:F2} kPa", Telemetry.DynamicPressureKpa);
+            _aoaText = string.Format("{0:F1}°", Telemetry.AoaDeg);
+
+            bool topPresenceChanged = false;
+            for (int i = 0; i < 3; i++)
+            {
+                TopDragEntry entry = Telemetry.GetTopDrag(i);
+                bool hasData = entry != null && entry.DragKN > 0.001;
+                if (hasData != _topHasData[i])
+                {
+                    _topHasData[i] = hasData;
+                    topPresenceChanged = true;
+                }
+
+                if (hasData)
+                {
+                    _topTitles[i] = entry.PartTitle;
+                    _topDragTexts[i] = string.Format("{0:F2} kN", entry.DragKN);
+                    _topShareTexts[i] = string.Format("({0:F1}%)", entry.SharePercent);
+                }
+            }
+
+            if (topPresenceChanged)
+            {
+                InvalidateLayout();
+            }
+
+            DvLossState state = Telemetry.LossState;
+            _gravLossText = state.GravityLossMs.ToString("F1");
+            _dragLossText = state.DragLossMs.ToString("F1");
+            _steerLossText = state.SteeringLossMs.ToString("F1");
+            _totalLossText = state.TotalLossMs.ToString("F1");
+            _peakQText = string.Format("{0:F1} kPa", state.PeakDynamicPressureKpa);
+        }
+
         private void DrawLiveDragSummary()
         {
             GUILayout.BeginHorizontal(CopilotTheme.CardStyle);
@@ -54,19 +149,19 @@ namespace KSPCopilot.AeroXRay
 
                     GUILayout.BeginHorizontal();
                     GUILayout.Label("Arrast. Total:", CopilotTheme.LabelStyle, GUILayout.Width(90));
-                    GUILayout.Label($"{Telemetry.TotalDragKN:F2} kN", CopilotTheme.ValueLabelStyle, GUILayout.Width(80));
+                    GUILayout.Label(_totalDragText, CopilotTheme.ValueLabelStyle, GUILayout.Width(80));
                     GUILayout.Label("Press. Din.:", CopilotTheme.LabelStyle, GUILayout.Width(70));
-                    GUILayout.Label($"{Telemetry.DynamicPressureKpa:F2} kPa", CopilotTheme.ValueLabelStyle, GUILayout.Width(80));
+                    GUILayout.Label(_dynPressText, CopilotTheme.ValueLabelStyle, GUILayout.Width(80));
                     GUILayout.Label("AoA:", CopilotTheme.LabelStyle, GUILayout.Width(30));
-                    GUILayout.Label($"{Telemetry.AoaDeg:F1}°", CopilotTheme.ValueLabelStyle, GUILayout.Width(50));
+                    GUILayout.Label(_aoaText, CopilotTheme.ValueLabelStyle, GUILayout.Width(50));
                     GUILayout.EndHorizontal();
                 }
                 GUILayout.EndVertical();
 
                 GUILayout.BeginVertical(GUILayout.Width(100));
                 {
-                    var highlightLabel = $"Highlight 3D [Alt+P]: {(HighlightEnabled ? "ON" : "OFF")}";
-                    var highlightStyle = HighlightEnabled ? CopilotTheme.AccentButtonStyle : CopilotTheme.ButtonStyle;
+                    string highlightLabel = HighlightEnabled ? "Highlight 3D [Alt+P]: ON" : "Highlight 3D [Alt+P]: OFF";
+                    GUIStyle highlightStyle = HighlightEnabled ? CopilotTheme.AccentButtonStyle : CopilotTheme.ButtonStyle;
                     if (GUILayout.Button(highlightLabel, highlightStyle))
                     {
                         _onToggleHighlight?.Invoke();
@@ -90,23 +185,22 @@ namespace KSPCopilot.AeroXRay
 
                 for (int i = 0; i < 3; i++)
                 {
-                    var entry = Telemetry.GetTopDrag(i);
-                    if (entry == null || entry.DragKN <= 0.001)
+                    if (!_topHasData[i])
                     {
-                        GUILayout.Label($"#{i + 1} — (sem dados)", CopilotTheme.MutedLabelStyle);
+                        GUILayout.Label(EmptyRankLabels[i], CopilotTheme.MutedLabelStyle);
                         continue;
                     }
 
-                    var badgeStyle = i == 0 ? CopilotTheme.BadgeRedStyle
+                    GUIStyle badgeStyle = i == 0 ? CopilotTheme.BadgeRedStyle
                         : i == 1 ? CopilotTheme.BadgeYellowStyle
                         : CopilotTheme.BadgeGrayStyle;
 
                     GUILayout.BeginHorizontal();
                     {
-                        GUILayout.Label($"#{i + 1}", badgeStyle, GUILayout.Width(30));
-                        GUILayout.Label(entry.PartTitle, CopilotTheme.LabelStyle, GUILayout.Width(150));
-                        GUILayout.Label($"{entry.DragKN:F2} kN", CopilotTheme.ValueLabelStyle, GUILayout.Width(70));
-                        GUILayout.Label($"({entry.SharePercent:F1}%)", CopilotTheme.MutedLabelStyle, GUILayout.Width(50));
+                        GUILayout.Label(RankTags[i], badgeStyle, GUILayout.Width(30));
+                        GUILayout.Label(_topTitles[i], CopilotTheme.LabelStyle, GUILayout.Width(150));
+                        GUILayout.Label(_topDragTexts[i], CopilotTheme.ValueLabelStyle, GUILayout.Width(70));
+                        GUILayout.Label(_topShareTexts[i], CopilotTheme.MutedLabelStyle, GUILayout.Width(50));
                     }
                     GUILayout.EndHorizontal();
                 }
@@ -116,26 +210,24 @@ namespace KSPCopilot.AeroXRay
 
         private void DrawDvLossCard()
         {
-            var state = Telemetry.LossState;
-
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
             {
                 GUILayout.Label("PERDAS DE ΔV (m/s)", CopilotTheme.SectionHeaderStyle);
 
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Gravidade:", CopilotTheme.LabelStyle, GUILayout.Width(75));
-                GUILayout.Label($"{state.GravityLossMs:F1}", CopilotTheme.ValueLabelStyle, GUILayout.Width(60));
+                GUILayout.Label(_gravLossText, CopilotTheme.ValueLabelStyle, GUILayout.Width(60));
                 GUILayout.Label("Arrasto:", CopilotTheme.LabelStyle, GUILayout.Width(55));
-                GUILayout.Label($"{state.DragLossMs:F1}", CopilotTheme.ValueLabelStyle, GUILayout.Width(60));
+                GUILayout.Label(_dragLossText, CopilotTheme.ValueLabelStyle, GUILayout.Width(60));
                 GUILayout.Label("Direção:", CopilotTheme.LabelStyle, GUILayout.Width(50));
-                GUILayout.Label($"{state.SteeringLossMs:F1}", CopilotTheme.ValueLabelStyle, GUILayout.Width(60));
+                GUILayout.Label(_steerLossText, CopilotTheme.ValueLabelStyle, GUILayout.Width(60));
                 GUILayout.EndHorizontal();
 
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Total:", CopilotTheme.LabelStyle, GUILayout.Width(45));
-                GUILayout.Label($"{state.TotalLossMs:F1}", CopilotTheme.BigMetricStyle, GUILayout.Width(100));
+                GUILayout.Label(_totalLossText, CopilotTheme.BigMetricStyle, GUILayout.Width(100));
                 GUILayout.Label("Q máx:", CopilotTheme.LabelStyle, GUILayout.Width(45));
-                GUILayout.Label($"{state.PeakDynamicPressureKpa:F1} kPa", CopilotTheme.ValueLabelStyle, GUILayout.Width(90));
+                GUILayout.Label(_peakQText, CopilotTheme.ValueLabelStyle, GUILayout.Width(90));
                 GUILayout.EndHorizontal();
             }
             GUILayout.EndVertical();
@@ -143,7 +235,7 @@ namespace KSPCopilot.AeroXRay
 
         private void DrawReportCard()
         {
-            var card = Telemetry.ReportCard;
+            AscentReportCard card = Telemetry.ReportCard;
 
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
             {
@@ -161,23 +253,23 @@ namespace KSPCopilot.AeroXRay
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Impulso arrasto:", CopilotTheme.MutedLabelStyle);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label($"{card.TopCumulativeImpulseKNs:F1} kN·s  |  Q máx: {card.PeakDynamicPressureKpa:F1} kPa", CopilotTheme.ValueLabelStyle);
+                GUILayout.Label(_cardImpulsePeakText, CopilotTheme.ValueLabelStyle);
                 GUILayout.EndHorizontal();
 
                 GUILayout.Space(4);
 
                 GUILayout.BeginHorizontal();
-                GUILayout.Label($"Grav: {card.GravityLossMs:F1}", CopilotTheme.LabelStyle);
+                GUILayout.Label(_cardGravText, CopilotTheme.LabelStyle);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label($"Arr: {card.DragLossMs:F1}", CopilotTheme.LabelStyle);
+                GUILayout.Label(_cardDragText, CopilotTheme.LabelStyle);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label($"Dir: {card.SteeringLossMs:F1} m/s", CopilotTheme.LabelStyle);
+                GUILayout.Label(_cardSteerText, CopilotTheme.LabelStyle);
                 GUILayout.EndHorizontal();
 
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Perda total:", CopilotTheme.MutedLabelStyle);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label($"{card.TotalLossMs:F1} m/s", CopilotTheme.ValueLabelStyle);
+                GUILayout.Label(_cardTotalText, CopilotTheme.ValueLabelStyle);
                 GUILayout.EndHorizontal();
             }
             GUILayout.EndVertical();

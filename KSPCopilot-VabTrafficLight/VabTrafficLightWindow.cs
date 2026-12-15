@@ -11,6 +11,7 @@ namespace KSPCopilot.VabTrafficLight
         private static readonly string[] QuickBodyNames = { "Kerbin", "Mun", "Minmus", "Duna", "Eve" };
         private static readonly string[] AltitudePresetLabels = { "0 km", "10 km", "25 km", "Vac" };
         private static readonly double[] MarginPresets = { 0.0, 5.0, 10.0 };
+        private static readonly string[] MarginPresetLabels = { "0%", "+5%", "+10%" };
 
         private readonly Action _onApplySuggestion;
         private readonly Action<string> _onSelectBody;
@@ -20,6 +21,22 @@ namespace KSPCopilot.VabTrafficLight
         private readonly Action<double> _onSafetyMarginChanged;
         private readonly Action<VehicleMode> _onModeChanged;
 
+        // Strings cacheadas por evento (evita alocacao de GC a cada passagem de OnGUI)
+        private readonly List<string> _cachedUpperWarnings = new List<string>(4);
+        private string _twrText = "TWR --";
+        private string _massText = "Massa: 0.00 t";
+        private string _thrustText = "Empuxo: 0.0 kN";
+        private string _stageText = "Sem estágio ativo";
+        private string _maxTwrText = string.Empty;
+        private string _burnoutTimesText = string.Empty;
+        private string _burnoutPostText = string.Empty;
+        private string _bodyInfoText = "Kerbin";
+        private string _targetTwrText = "1.50";
+        private string _effectiveTwrText = "Efetivo: 1.58";
+        private string _suggestionLineText = string.Empty;
+        private string _applyButtonText = string.Empty;
+        private string _alreadyOptimalText = string.Empty;
+
         public VabTwrReport CurrentReport { get; set; }
         public CelestialBody SelectedBody { get; set; }
         public int SelectedAltitudePreset { get; set; }
@@ -27,6 +44,105 @@ namespace KSPCopilot.VabTrafficLight
         public double SelectedPressureAtm { get; set; }
         public TwrConfig Config { get; set; }
         public string LastActionFeedback { get; set; }
+
+        public void SetState(
+            VabTwrReport report,
+            CelestialBody body,
+            int altitudePreset,
+            double altitudeMeters,
+            double pressureAtm,
+            TwrConfig config)
+        {
+            CurrentReport = report;
+            SelectedBody = body;
+            SelectedAltitudePreset = altitudePreset;
+            SelectedAltitudeMeters = altitudeMeters;
+            SelectedPressureAtm = pressureAtm;
+            Config = config;
+            RebuildCachedStrings();
+            InvalidateLayout();
+        }
+
+        public void SetFeedback(string feedback)
+        {
+            if (string.Equals(LastActionFeedback, feedback, StringComparison.Ordinal)) return;
+            LastActionFeedback = feedback;
+            InvalidateLayout();
+        }
+
+        private void RebuildCachedStrings()
+        {
+            VabTwrReport report = CurrentReport;
+            if (report != null)
+            {
+                _twrText = report.Status == TwrStatus.NoEngines
+                    ? "TWR --"
+                    : "TWR " + report.CurrentTwr.ToString("F2");
+                _massText = "Massa: " + report.TotalMassTon.ToString("F2") + " t";
+                _thrustText = "Empuxo: " + report.CurrentThrustKN.ToString("F1") + " kN";
+                _stageText = report.LaunchStageIndex >= 0
+                    ? "Estágio S" + report.LaunchStageIndex + " (" + report.SrbCount + " SRB, " + report.LiquidCount + " Líq)"
+                    : "Sem estágio ativo";
+                _maxTwrText = report.Status != TwrStatus.NoEngines
+                    ? "Máx: " + report.MaxPossibleTwr.ToString("F2")
+                    : string.Empty;
+
+                BurnoutAnalysis b = report.Burnout;
+                if (b != null && b.HasMixedStage && b.SrbBurnTimeSec > 0.0 && b.LiquidBurnTimeSec > 0.0)
+                {
+                    _burnoutTimesText = string.Format("Queima: SRB ~{0:F0}s | Líq ~{1:F0}s", b.SrbBurnTimeSec, b.LiquidBurnTimeSec);
+                    _burnoutPostText = string.Format("Pós: TWR {0:F2}", b.RemainingTwrAfterFirstBurnout);
+                }
+                else
+                {
+                    _burnoutTimesText = string.Empty;
+                    _burnoutPostText = string.Empty;
+                }
+
+                LimiterSuggestion sug = report.Suggestion;
+                if (sug != null && sug.HasSuggestion)
+                {
+                    _suggestionLineText = string.Format("Sugestão: {0}  ->  TWR ~{1:F2}", sug.Summary, sug.PredictedTwr);
+                    _applyButtonText = "Aplicar Thrust Limiter no Estágio S" + report.LaunchStageIndex;
+                    _alreadyOptimalText = string.Empty;
+                }
+                else if (sug != null && sug.AlreadyOptimal)
+                {
+                    _suggestionLineText = string.Empty;
+                    _applyButtonText = string.Empty;
+                    _alreadyOptimalText = "Thrust Limiter já ajustado no ponto ideal (" + sug.Summary + ").";
+                }
+                else
+                {
+                    _suggestionLineText = string.Empty;
+                    _applyButtonText = string.Empty;
+                    _alreadyOptimalText = string.Empty;
+                }
+
+                _cachedUpperWarnings.Clear();
+                if (report.UpperStageWarnings != null)
+                {
+                    double crit = Config != null ? Config.UpperStageCriticalTwr : 0.70;
+                    for (int i = 0; i < report.UpperStageWarnings.Count; i++)
+                    {
+                        UpperStageWarning w = report.UpperStageWarnings[i];
+                        _cachedUpperWarnings.Add(string.Format(
+                            "ALERTA Estágio S{0}: TWR vácuo {1:F2} (< {2:F2}) — risco na inserção orbital.",
+                            w.StageIndex, w.VacuumTwr, crit));
+                    }
+                }
+            }
+
+            _bodyInfoText = SelectedBody != null
+                ? string.Format("{0}  ({1:F2}g | {2:F2} atm)", SelectedBody.bodyName, SelectedBody.GeeASL, SelectedPressureAtm)
+                : "Kerbin";
+
+            if (Config != null)
+            {
+                _targetTwrText = Config.TargetTwr.ToString("F2");
+                _effectiveTwrText = "Efetivo: " + Config.EffectiveTargetTwr.ToString("F2");
+            }
+        }
 
         public VabTrafficLightWindow(
             Action onApplySuggestion,
@@ -92,10 +208,7 @@ namespace KSPCopilot.VabTrafficLight
 
             Color prevColor = GUI.contentColor;
             GUI.contentColor = GetStatusColor(report.Status);
-            string twrText = report.Status == TwrStatus.NoEngines
-                ? "TWR --"
-                : "TWR " + report.CurrentTwr.ToString("F2");
-            GUILayout.Label(twrText, CopilotTheme.BigMetricStyle, GUILayout.Width(138f));
+            GUILayout.Label(_twrText, CopilotTheme.BigMetricStyle, GUILayout.Width(138f));
             GUI.contentColor = prevColor;
 
             GUILayout.FlexibleSpace();
@@ -134,34 +247,26 @@ namespace KSPCopilot.VabTrafficLight
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("Massa: " + report.TotalMassTon.ToString("F2") + " t", CopilotTheme.LabelStyle);
+            GUILayout.Label(_massText, CopilotTheme.LabelStyle);
             GUILayout.FlexibleSpace();
-            GUILayout.Label("Empuxo: " + report.CurrentThrustKN.ToString("F1") + " kN", CopilotTheme.ValueLabelStyle);
+            GUILayout.Label(_thrustText, CopilotTheme.ValueLabelStyle);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            string stageText = report.LaunchStageIndex >= 0
-                ? "Estágio S" + report.LaunchStageIndex + " (" + report.SrbCount + " SRB, " + report.LiquidCount + " Líq)"
-                : "Sem estágio ativo";
-            GUILayout.Label(stageText, CopilotTheme.MutedLabelStyle);
+            GUILayout.Label(_stageText, CopilotTheme.MutedLabelStyle);
             GUILayout.FlexibleSpace();
-            if (report.Status != TwrStatus.NoEngines)
+            if (!string.IsNullOrEmpty(_maxTwrText))
             {
-                GUILayout.Label("Máx: " + report.MaxPossibleTwr.ToString("F2"), CopilotTheme.MutedLabelStyle);
+                GUILayout.Label(_maxTwrText, CopilotTheme.MutedLabelStyle);
             }
             GUILayout.EndHorizontal();
 
-            BurnoutAnalysis b = report.Burnout;
-            if (b != null && b.HasMixedStage && b.SrbBurnTimeSec > 0.0 && b.LiquidBurnTimeSec > 0.0)
+            if (!string.IsNullOrEmpty(_burnoutTimesText))
             {
                 GUILayout.BeginHorizontal();
-                GUILayout.Label(
-                    string.Format("Queima: SRB ~{0:F0}s | Líq ~{1:F0}s", b.SrbBurnTimeSec, b.LiquidBurnTimeSec),
-                    CopilotTheme.MutedLabelStyle);
+                GUILayout.Label(_burnoutTimesText, CopilotTheme.MutedLabelStyle);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(
-                    string.Format("Pós: TWR {0:F2}", b.RemainingTwrAfterFirstBurnout),
-                    CopilotTheme.MutedLabelStyle);
+                GUILayout.Label(_burnoutPostText, CopilotTheme.MutedLabelStyle);
                 GUILayout.EndHorizontal();
             }
 
@@ -191,10 +296,7 @@ namespace KSPCopilot.VabTrafficLight
             {
                 _onCycleBody(-1);
             }
-            string bodyInfo = SelectedBody != null
-                ? string.Format("{0}  ({1:F2}g | {2:F2} atm)", SelectedBody.bodyName, SelectedBody.GeeASL, SelectedPressureAtm)
-                : activeBodyName;
-            GUILayout.Label(bodyInfo, CopilotTheme.LabelStyle);
+            GUILayout.Label(_bodyInfoText, CopilotTheme.LabelStyle);
             GUILayout.FlexibleSpace();
             if (GUILayout.Button(">", CopilotTheme.ButtonStyle, GUILayout.Width(28f)))
             {
@@ -234,7 +336,7 @@ namespace KSPCopilot.VabTrafficLight
                 double next = System.Math.Max(1.10, System.Math.Round(Config.TargetTwr - 0.05, 2));
                 _onTargetTwrChanged(next);
             }
-            GUILayout.Label(Config.TargetTwr.ToString("F2"), CopilotTheme.ValueLabelStyle, GUILayout.Width(42f));
+            GUILayout.Label(_targetTwrText, CopilotTheme.ValueLabelStyle, GUILayout.Width(42f));
             if (GUILayout.Button("+", CopilotTheme.ButtonStyle, GUILayout.Width(26f)))
             {
                 double next = System.Math.Min(2.20, System.Math.Round(Config.TargetTwr + 0.05, 2));
@@ -242,7 +344,7 @@ namespace KSPCopilot.VabTrafficLight
             }
 
             GUILayout.FlexibleSpace();
-            GUILayout.Label("Efetivo: " + Config.EffectiveTargetTwr.ToString("F2"), CopilotTheme.MutedLabelStyle);
+            GUILayout.Label(_effectiveTwrText, CopilotTheme.MutedLabelStyle);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
@@ -251,8 +353,7 @@ namespace KSPCopilot.VabTrafficLight
             {
                 double m = MarginPresets[i];
                 bool selected = System.Math.Abs(Config.SafetyMarginPercent - m) < 0.1;
-                string label = m <= 0.0 ? "0%" : "+" + m.ToString("F0") + "%";
-                if (GUILayout.Button(label, selected ? CopilotTheme.SelectedButtonStyle : CopilotTheme.ButtonStyle))
+                if (GUILayout.Button(MarginPresetLabels[i], selected ? CopilotTheme.SelectedButtonStyle : CopilotTheme.ButtonStyle))
                 {
                     _onSafetyMarginChanged(m);
                 }
@@ -272,19 +373,17 @@ namespace KSPCopilot.VabTrafficLight
 
             if (sug.HasSuggestion)
             {
-                GUILayout.Label(
-                    string.Format("Sugestão: {0}  ->  TWR ~{1:F2}", sug.Summary, sug.PredictedTwr),
-                    CopilotTheme.LabelStyle);
+                GUILayout.Label(_suggestionLineText, CopilotTheme.LabelStyle);
 
                 GUILayout.Space(4f);
-                if (GUILayout.Button("Aplicar Thrust Limiter no Estágio S" + report.LaunchStageIndex, CopilotTheme.AccentButtonStyle))
+                if (GUILayout.Button(_applyButtonText, CopilotTheme.AccentButtonStyle))
                 {
                     _onApplySuggestion();
                 }
             }
             else if (sug.AlreadyOptimal)
             {
-                GUILayout.Label("Thrust Limiter já ajustado no ponto ideal (" + sug.Summary + ").", CopilotTheme.MutedLabelStyle);
+                GUILayout.Label(_alreadyOptimalText, CopilotTheme.MutedLabelStyle);
             }
             else if (!string.IsNullOrEmpty(sug.Summary))
             {
@@ -302,17 +401,12 @@ namespace KSPCopilot.VabTrafficLight
 
         private void DrawUpperStageWarnings(VabTwrReport report)
         {
-            List<UpperStageWarning> warnings = report.UpperStageWarnings;
-            if (warnings == null || warnings.Count == 0) return;
+            if (_cachedUpperWarnings.Count == 0) return;
 
             GUILayout.Space(2f);
-            for (int i = 0; i < warnings.Count; i++)
+            for (int i = 0; i < _cachedUpperWarnings.Count; i++)
             {
-                UpperStageWarning w = warnings[i];
-                GUILayout.Label(
-                    string.Format("ALERTA Estágio S{0}: TWR vácuo {1:F2} (< {2:F2}) — risco na inserção orbital.",
-                        w.StageIndex, w.VacuumTwr, Config != null ? Config.UpperStageCriticalTwr : 0.70),
-                    CopilotTheme.WarningBannerStyle);
+                GUILayout.Label(_cachedUpperWarnings[i], CopilotTheme.WarningBannerStyle);
             }
         }
 

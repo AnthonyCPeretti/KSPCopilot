@@ -20,6 +20,7 @@ namespace KSPCopilot.Math.Aerodynamics
         };
 
         private readonly int[] _trackedPartKeys = new int[MaxTrackedParts];
+        private readonly Dictionary<int, int> _indexByPartKey = new Dictionary<int, int>(MaxTrackedParts);
         private readonly double[] _cumulativeImpulses = new double[MaxTrackedParts];
         private readonly double[] _emaDragValues = new double[MaxTrackedParts];
         private readonly bool[] _seenThisTick = new bool[MaxTrackedParts];
@@ -33,6 +34,7 @@ namespace KSPCopilot.Math.Aerodynamics
         {
             _trackedCount = 0;
             _topCount = 0;
+            _indexByPartKey.Clear();
             Array.Clear(_trackedPartKeys, 0, MaxTrackedParts);
             Array.Clear(_cumulativeImpulses, 0, MaxTrackedParts);
             Array.Clear(_emaDragValues, 0, MaxTrackedParts);
@@ -170,15 +172,17 @@ namespace KSPCopilot.Math.Aerodynamics
 
         private int FindOrAddPartKey(int partKey, string partTitle)
         {
-            for (int i = 0; i < _trackedCount; i++)
+            int existingIdx;
+            if (_indexByPartKey.TryGetValue(partKey, out existingIdx))
             {
-                if (_trackedPartKeys[i] == partKey) return i;
+                return existingIdx;
             }
 
             if (_trackedCount < MaxTrackedParts)
             {
                 int idx = _trackedCount++;
                 _trackedPartKeys[idx] = partKey;
+                _indexByPartKey[partKey] = idx;
                 _partTitles[idx] = partTitle ?? string.Empty;
                 _cumulativeImpulses[idx] = 0.0;
                 _emaDragValues[idx] = 0.0;

@@ -35,13 +35,30 @@ namespace KSPCopilot.Core.Visuals
         /// <param name="rankedParts">List of parts ranked by priority (index 0 = highest rank)</param>
         public static void HighlightRankedParts(IList<Part> rankedParts)
         {
+            int targetCount = rankedParts != null ? Mathf.Min(3, rankedParts.Count) : 0;
+
+            // Evita limpar e reaplicar materiais/shaders de highlight quando o Top 3 nao mudou
+            if (targetCount == _highlightedParts.Count)
+            {
+                bool same = true;
+                for (int i = 0; i < targetCount; i++)
+                {
+                    if (_highlightedParts[i] != rankedParts[i])
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+                if (same)
+                    return;
+            }
+
             ClearAll();
 
-            if (rankedParts == null)
+            if (targetCount == 0)
                 return;
 
-            int count = Mathf.Min(3, rankedParts.Count);
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < targetCount; i++)
             {
                 Part part = rankedParts[i];
                 if (part == null)

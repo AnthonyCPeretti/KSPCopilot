@@ -16,10 +16,13 @@ namespace KSPCopilot.Core.Flight
 
         private readonly List<PartDragSample> _dragSamples = new List<PartDragSample>(128);
         private readonly Dictionary<int, Part> _partsByKey = new Dictionary<int, Part>(128);
+        private readonly Dictionary<int, string> _partTitleByKey = new Dictionary<int, string>(128);
         private readonly AeroDragRanker _dragRanker = new AeroDragRanker();
         private readonly DvLossIntegrator _lossIntegrator = new DvLossIntegrator();
 
         private int _consumerCount;
+        private int _lastPartCount = -1;
+        private bool _partsMapDirty = true;
         private double _prevApoapsisMeters;
         private bool _hasPrevApoapsis;
         private Guid _trackedVesselId = Guid.Empty;
@@ -70,6 +73,8 @@ namespace KSPCopilot.Core.Flight
         {
             _dragRanker.Reset();
             _lossIntegrator.Reset();
+            _partsMapDirty = true;
+            _lastPartCount = -1;
             ReportCard = null;
             HasAscentStarted = false;
             HasAscentFinished = false;
@@ -81,11 +86,13 @@ namespace KSPCopilot.Core.Flight
         {
             Instance = this;
             GameEvents.onVesselChange.Add(OnVesselChange);
+            GameEvents.onVesselWasModified.Add(OnVesselModified);
         }
 
         private void OnDestroy()
         {
             GameEvents.onVesselChange.Remove(OnVesselChange);
+            GameEvents.onVesselWasModified.Remove(OnVesselModified);
             if (Instance == this) Instance = null;
         }
 
@@ -93,6 +100,14 @@ namespace KSPCopilot.Core.Flight
         {
             _trackedVesselId = vessel != null ? vessel.id : Guid.Empty;
             ResetAscent();
+        }
+
+        private void OnVesselModified(Vessel vessel)
+        {
+            if (vessel == FlightGlobals.ActiveVessel)
+            {
+                _partsMapDirty = true;
+            }
         }
 
         private void FixedUpdate()
@@ -113,7 +128,7 @@ namespace KSPCopilot.Core.Flight
 
             AltitudeMeters = vessel.altitude;
             DynamicPressureKpa = vessel.dynamicPressurekPa;
-            VesselMassTon = vessel.GetTotalMass();
+            VesselMassTon = vessel.totalMass > 0.0 ? vessel.totalMass : vessel.GetTotalMass();
 
             CelestialBody body = vessel.mainBody;
             bool hasAtm = body.atmosphere;
@@ -150,20 +165,32 @@ namespace KSPCopilot.Core.Flight
                 AoaDeg = 0.0;
             }
 
-            // Passada unica sobre vessel.parts: arrasto + empuxo ativo + mapa flightID->Part
+            // Passada unica sobre vessel.parts: arrasto + empuxo ativo (mapa flightID->Part atualizado somente quando nave muda)
             _dragSamples.Clear();
-            _partsByKey.Clear();
+            List<Part> parts = vessel.parts;
+            bool rebuildPartsMap = _partsMapDirty || parts.Count != _lastPartCount;
+            if (rebuildPartsMap)
+            {
+                _partsByKey.Clear();
+                _partTitleByKey.Clear();
+                _lastPartCount = parts.Count;
+                _partsMapDirty = false;
+            }
+
             double totalDrag = 0.0;
             double totalThrust = 0.0;
 
-            List<Part> parts = vessel.parts;
             for (int i = 0; i < parts.Count; i++)
             {
                 Part p = parts[i];
                 if (p == null) continue;
 
                 int key = unchecked((int)p.flightID);
-                _partsByKey[key] = p;
+                if (rebuildPartsMap)
+                {
+                    _partsByKey[key] = p;
+                    _partTitleByKey[key] = p.partInfo != null ? p.partInfo.title : p.name;
+                }
 
                 double partDrag = p.dragScalar > 0f ? p.dragScalar : 0.0;
 
@@ -191,7 +218,12 @@ namespace KSPCopilot.Core.Flight
                 if (partDrag > 0.001)
                 {
                     totalDrag += partDrag;
-                    string title = p.partInfo != null ? p.partInfo.title : p.name;
+                    string title;
+                    if (!_partTitleByKey.TryGetValue(key, out title))
+                    {
+                        title = p.partInfo != null ? p.partInfo.title : p.name;
+                        _partTitleByKey[key] = title;
+                    }
                     _dragSamples.Add(new PartDragSample(key, title, partDrag));
                 }
             }

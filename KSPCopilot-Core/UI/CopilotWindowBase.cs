@@ -13,14 +13,32 @@ namespace KSPCopilot.Core.UI
         private readonly int _windowId;
         private bool _hasLock;
         private bool _isDragging;
+        private bool _isVisible;
+        private bool _layoutDirty = true;
         private float _lastKnownHeight;
         private Vector2 _lastSavedPos;
 
         protected Rect WindowRect;
 
-        public bool IsVisible { get; set; }
+        public bool IsVisible
+        {
+            get { return _isVisible; }
+            set
+            {
+                if (_isVisible != value)
+                {
+                    _isVisible = value;
+                    if (value) _layoutDirty = true;
+                }
+            }
+        }
         public string Title { get; protected set; }
         protected virtual bool UseAnchoredPosition { get { return false; } }
+
+        protected void InvalidateLayout()
+        {
+            _layoutDirty = true;
+        }
 
         public static bool IsSceneTransitioning { get; set; }
         public static bool IsHudHidden { get; set; }
@@ -78,10 +96,11 @@ namespace KSPCopilot.Core.UI
                 WindowRect.y = anchor.y;
             }
 
-            // Reseta altura apenas na passagem de Layout e fora de arraste para evitar colapsar a janela ao mover
-            if (evt.type == EventType.Layout && !_isDragging)
+            // Recalcula altura apenas quando o conteudo muda (evita relayout IMGUI em todos os frames)
+            if (evt.type == EventType.Layout && !_isDragging && _layoutDirty)
             {
                 WindowRect.height = 0f;
+                _layoutDirty = false;
             }
 
             WindowRect = GUILayout.Window(

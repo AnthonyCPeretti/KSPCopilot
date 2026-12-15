@@ -8,6 +8,11 @@ namespace KSPCopilot.VabTrafficLight
     /// </summary>
     internal static class VabStageMassEstimator
     {
+        private static readonly Dictionary<Part, int> DecoupledStageBuffer = new Dictionary<Part, int>(128);
+        private static readonly HashSet<int> PropellantIdsBuffer = new HashSet<int>();
+        private static readonly Queue<Part> QueueBuffer = new Queue<Part>(128);
+        private static readonly HashSet<Part> VisitedBuffer = new HashSet<Part>();
+
         public static double EstimateStageMasses(
             ShipConstruct ship,
             Dictionary<int, double> stageMassByIndex,
@@ -19,11 +24,11 @@ namespace KSPCopilot.VabTrafficLight
                 return 0.0;
             }
 
-            var decoupledStageByPart = new Dictionary<Part, int>(ship.Parts.Count);
+            DecoupledStageBuffer.Clear();
             Part root = ship.Parts[0];
             if (root != null)
             {
-                WalkPartTree(root, -1, decoupledStageByPart);
+                WalkPartTree(root, -1, DecoupledStageBuffer);
             }
 
             double totalMass = 0.0;
@@ -37,7 +42,7 @@ namespace KSPCopilot.VabTrafficLight
                 totalMass += wetMass;
 
                 int decoupledAt;
-                if (!decoupledStageByPart.TryGetValue(part, out decoupledAt))
+                if (!DecoupledStageBuffer.TryGetValue(part, out decoupledAt))
                 {
                     decoupledAt = -1;
                 }
@@ -67,9 +72,12 @@ namespace KSPCopilot.VabTrafficLight
                 return 0.0;
             }
 
-            var propellantIds = new HashSet<int>();
-            var queue = new Queue<Part>();
-            var visited = new HashSet<Part>();
+            PropellantIdsBuffer.Clear();
+            QueueBuffer.Clear();
+            VisitedBuffer.Clear();
+            HashSet<int> propellantIds = PropellantIdsBuffer;
+            Queue<Part> queue = QueueBuffer;
+            HashSet<Part> visited = VisitedBuffer;
 
             for (int i = 0; i < ship.Parts.Count; i++)
             {

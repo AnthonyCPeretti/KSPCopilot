@@ -14,10 +14,60 @@ namespace KSPCopilot.GearCheck
 
         private static readonly string[] QuickBodyNames = { "Kerbin", "Mun", "Minmus", "Duna", "Eve" };
 
-        internal GearInspectionReport Report { get; set; }
+        // Strings cacheadas por evento (zero alocacao em OnGUI)
+        private string _layoutLineText = string.Empty;
+        private string _bodyInfoText = "Kerbin";
+        private string _totalLoadText = string.Empty;
+        private string _mainLoadText = string.Empty;
+        private string _runwayPitchText = string.Empty;
+        private string _tailstrikeText = string.Empty;
+        private string _tipOverText = string.Empty;
+
+        internal GearInspectionReport Report { get; private set; }
         internal CelestialBody SelectedBody { get; set; }
         internal bool HighlightEnabled { get; set; }
-        internal string LastActionFeedback { get; set; }
+        internal string LastActionFeedback { get; private set; }
+
+        internal void SetState(GearInspectionReport report, CelestialBody body, bool highlightEnabled)
+        {
+            Report = report;
+            SelectedBody = body;
+            HighlightEnabled = highlightEnabled;
+            RebuildCachedStrings();
+            InvalidateLayout();
+        }
+
+        internal void SetFeedback(string feedback)
+        {
+            if (string.Equals(LastActionFeedback, feedback, StringComparison.Ordinal)) return;
+            LastActionFeedback = feedback;
+            InvalidateLayout();
+        }
+
+        private void RebuildCachedStrings()
+        {
+            _bodyInfoText = SelectedBody != null
+                ? string.Format("{0}  ({1:F2}g)", SelectedBody.bodyName, SelectedBody.GeeASL)
+                : "Kerbin";
+
+            GearInspectionReport report = Report;
+            if (report == null) return;
+
+            _layoutLineText = string.Format("Layout: {0}  |  Unidades: {1}", GetLayoutName(report.Layout), report.UnitCount);
+            _totalLoadText = string.Format("Carga Total: {0:F0}%", report.StaticLoadRatio * 100.0);
+            _mainLoadText = report.MainGroupLoadRatio > 0.0
+                ? string.Format("Principais: {0:F0}%", report.MainGroupLoadRatio * 100.0)
+                : string.Empty;
+            _runwayPitchText = report.IsSph
+                ? string.Format("Pitch Pista: {0:+0.0;-0.0;0.0}°", report.RunwayPitchDeg)
+                : string.Empty;
+            _tailstrikeText = (report.IsSph && !double.IsNaN(report.TailstrikeMarginDeg))
+                ? string.Format("Tailstrike: {0:F1}°", report.TailstrikeMarginDeg)
+                : string.Empty;
+            _tipOverText = !double.IsNaN(report.TipOverAngleDeg)
+                ? string.Format("Angulo Lateral: {0:F0}°", report.TipOverAngleDeg)
+                : string.Empty;
+        }
 
         public GearCheckWindow(
             Action onApplyFixes,
@@ -70,8 +120,7 @@ namespace KSPCopilot.GearCheck
 
                 GUILayout.Label(report.Headline, bannerStyle);
 
-                string layoutName = GetLayoutName(report.Layout);
-                GUILayout.Label(string.Format("Layout: {0}  |  Unidades: {1}", layoutName, report.UnitCount), CopilotTheme.MutedLabelStyle);
+                GUILayout.Label(_layoutLineText, CopilotTheme.MutedLabelStyle);
             }
             GUILayout.EndVertical();
 
@@ -102,10 +151,7 @@ namespace KSPCopilot.GearCheck
                         _onCycleBody(-1);
                     }
 
-                    string bodyInfo = SelectedBody != null
-                        ? string.Format("{0}  ({1:F2}g)", SelectedBody.bodyName, SelectedBody.GeeASL)
-                        : activeBodyName;
-                    GUILayout.Label(bodyInfo, CopilotTheme.LabelStyle);
+                    GUILayout.Label(_bodyInfoText, CopilotTheme.LabelStyle);
 
                     GUILayout.FlexibleSpace();
 
@@ -131,11 +177,11 @@ namespace KSPCopilot.GearCheck
                 // Line 1: Total load + Main group load
                 GUILayout.BeginHorizontal();
                 {
-                    GUILayout.Label(string.Format("Carga Total: {0:F0}%", report.StaticLoadRatio * 100.0), CopilotTheme.LabelStyle);
+                    GUILayout.Label(_totalLoadText, CopilotTheme.LabelStyle);
                     GUILayout.FlexibleSpace();
-                    if (report.MainGroupLoadRatio > 0.0)
+                    if (!string.IsNullOrEmpty(_mainLoadText))
                     {
-                        GUILayout.Label(string.Format("Principais: {0:F0}%", report.MainGroupLoadRatio * 100.0), CopilotTheme.ValueLabelStyle);
+                        GUILayout.Label(_mainLoadText, CopilotTheme.ValueLabelStyle);
                     }
                 }
                 GUILayout.EndHorizontal();
@@ -145,22 +191,22 @@ namespace KSPCopilot.GearCheck
                 {
                     GUILayout.BeginHorizontal();
                     {
-                        GUILayout.Label(string.Format("Pitch Pista: {0:+0.0;-0.0;0.0}°", report.RunwayPitchDeg), CopilotTheme.LabelStyle);
+                        GUILayout.Label(_runwayPitchText, CopilotTheme.LabelStyle);
                         GUILayout.FlexibleSpace();
-                        if (!double.IsNaN(report.TailstrikeMarginDeg))
+                        if (!string.IsNullOrEmpty(_tailstrikeText))
                         {
-                            GUILayout.Label(string.Format("Tailstrike: {0:F1}°", report.TailstrikeMarginDeg), CopilotTheme.ValueLabelStyle);
+                            GUILayout.Label(_tailstrikeText, CopilotTheme.ValueLabelStyle);
                         }
                     }
                     GUILayout.EndHorizontal();
                 }
 
                 // Line 3: Tip over angle
-                if (!double.IsNaN(report.TipOverAngleDeg))
+                if (!string.IsNullOrEmpty(_tipOverText))
                 {
                     GUILayout.BeginHorizontal();
                     {
-                        GUILayout.Label(string.Format("Angulo Lateral: {0:F0}°", report.TipOverAngleDeg), CopilotTheme.LabelStyle);
+                        GUILayout.Label(_tipOverText, CopilotTheme.LabelStyle);
                     }
                     GUILayout.EndHorizontal();
                 }
