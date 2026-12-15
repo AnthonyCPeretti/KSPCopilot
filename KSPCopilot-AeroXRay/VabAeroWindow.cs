@@ -15,7 +15,7 @@ namespace KSPCopilot.AeroXRay
         internal bool HighlightEnabled { get; set; }
 
         public VabAeroWindow(Action onToggleHighlight)
-            : base("vab_aero_xray", "Raio-X Aero — VAB", 660f, 120f, 320f, 100f)
+            : base("vab_aero_xray", "Raio-X Aero — Editor", 660f, 120f, 320f, 100f)
         {
             _onToggleHighlight = onToggleHighlight;
             Report = new VabAeroInspectionReport();
@@ -77,7 +77,41 @@ namespace KSPCopilot.AeroXRay
             }
             GUILayout.EndVertical();
 
-            // 2) Open top stack nodes alert
+            // 2) Control axes card (aircraft mode with control surfaces)
+            if (report.IsAircraftMode && report.ControlSurfaceCount > 0)
+            {
+                if (report.MixedControlSurfaceCount > 0)
+                {
+                    GUILayout.BeginVertical(CopilotTheme.WarningBannerStyle);
+                    {
+                        GUILayout.Label("Eixos de Controle (SPH)", CopilotTheme.SectionHeaderStyle);
+                        GUILayout.Label(report.ControlAxesAdvice, CopilotTheme.LabelStyle);
+                        if (report.MixedControlSurfaceTitles.Count > 0)
+                        {
+                            var sb = new StringBuilder();
+                            sb.Append("Superfícies mistas: ");
+                            for (int i = 0; i < report.MixedControlSurfaceTitles.Count; i++)
+                            {
+                                if (i > 0) sb.Append(", ");
+                                sb.Append(report.MixedControlSurfaceTitles[i]);
+                            }
+                            GUILayout.Label(sb.ToString(), CopilotTheme.MutedLabelStyle);
+                        }
+                    }
+                    GUILayout.EndVertical();
+                }
+                else
+                {
+                    GUILayout.BeginVertical(CopilotTheme.CardStyle);
+                    {
+                        GUILayout.Label("Eixos de Controle (SPH)", CopilotTheme.SectionHeaderStyle);
+                        GUILayout.Label(report.ControlAxesAdvice, CopilotTheme.LabelStyle);
+                    }
+                    GUILayout.EndVertical();
+                }
+            }
+
+            // 3) Open top stack nodes alert
             if (report.OpenTopNodeCount > 0)
             {
                 GUILayout.BeginVertical(CopilotTheme.DangerBannerStyle);
@@ -93,15 +127,18 @@ namespace KSPCopilot.AeroXRay
                             sb.Append(report.OpenTopNodePartTitles[i]);
                         }
                     }
-                    GUILayout.Label(sb.ToString(), CopilotTheme.DangerBannerStyle);
+                    GUILayout.Label(sb.ToString(), CopilotTheme.LabelStyle);
                 }
                 GUILayout.EndVertical();
             }
 
-            // 3) Top 3 drag candidates
+            // 4) Top 3 drag candidates
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
             {
-                GUILayout.Label("Top 3 Candidatos de Arrasto (VAB)", CopilotTheme.SectionHeaderStyle);
+                string topDragTitle = report.IsAircraftMode
+                    ? "Top 3 Candidatos de Arrasto (SPH)"
+                    : "Top 3 Candidatos de Arrasto (VAB)";
+                GUILayout.Label(topDragTitle, CopilotTheme.SectionHeaderStyle);
 
                 var topDrag = report.TopDragCandidates;
                 int count = System.Math.Min(3, topDrag.Count);

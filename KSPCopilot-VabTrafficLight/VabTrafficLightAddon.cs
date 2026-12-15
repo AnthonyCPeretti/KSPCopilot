@@ -41,7 +41,10 @@ namespace KSPCopilot.VabTrafficLight
         private float _feedbackClearTime;
 
         public string Id { get { return ModuleId; } }
-        public string DisplayName { get { return "Semáforo VAB (TWR)"; } }
+        public string DisplayName
+        {
+            get { return EditorDriver.editorFacility == EditorFacility.SPH ? "Semáforo SPH (TWR)" : "Semáforo VAB (TWR)"; }
+        }
         public CopilotScene SupportedScenes { get { return CopilotScene.Editor; } }
 
         public bool IsVisible
@@ -71,6 +74,9 @@ namespace KSPCopilot.VabTrafficLight
         private void Start()
         {
             LoadPreferences();
+            _config.Mode = EditorDriver.editorFacility == EditorFacility.SPH
+                ? VehicleMode.Aircraft
+                : VehicleMode.Rocket;
             SelectBodyByName(CopilotSettings.Instance.GetString(PrefBody, "Kerbin"), save: false);
 
             _window = new VabTrafficLightWindow(
@@ -79,7 +85,8 @@ namespace KSPCopilot.VabTrafficLight
                 onCycleBody: CycleBody,
                 onSelectAltitudePreset: SelectAltitudePreset,
                 onTargetTwrChanged: SetTargetTwr,
-                onSafetyMarginChanged: SetSafetyMargin)
+                onSafetyMarginChanged: SetSafetyMargin,
+                onModeChanged: SetVehicleMode)
             {
                 Config = _config,
                 IsVisible = false
@@ -236,6 +243,12 @@ namespace KSPCopilot.VabTrafficLight
         {
             _config.SafetyMarginPercent = marginPercent;
             CopilotSettings.Instance.SetDouble(PrefSafetyMargin, marginPercent, saveImmediately: true);
+            MarkDirty();
+        }
+
+        private void SetVehicleMode(VehicleMode mode)
+        {
+            _config.Mode = mode;
             MarkDirty();
         }
 

@@ -7,7 +7,15 @@ namespace KSPCopilot.Math.Aerodynamics
     {
         public static VabAeroInspectionReport Inspect(IList<VabAeroPartInfo> parts)
         {
-            var report = new VabAeroInspectionReport();
+            return Inspect(parts, isAircraftMode: false);
+        }
+
+        public static VabAeroInspectionReport Inspect(IList<VabAeroPartInfo> parts, bool isAircraftMode)
+        {
+            var report = new VabAeroInspectionReport
+            {
+                IsAircraftMode = isAircraftMode
+            };
 
             if (parts == null || parts.Count == 0)
             {
@@ -60,6 +68,36 @@ namespace KSPCopilot.Math.Aerodynamics
                     {
                         report.TailFinCount++;
                     }
+                }
+
+                if (p.IsControlSurface)
+                {
+                    report.ControlSurfaceCount++;
+                    int activeAxes = (p.PitchEnabled ? 1 : 0) + (p.YawEnabled ? 1 : 0) + (p.RollEnabled ? 1 : 0);
+                    if (activeAxes >= 2)
+                    {
+                        report.MixedControlSurfaceCount++;
+                        if (!string.IsNullOrEmpty(p.PartTitle) &&
+                            report.MixedControlSurfaceTitles.Count < 4 &&
+                            !report.MixedControlSurfaceTitles.Contains(p.PartTitle))
+                        {
+                            report.MixedControlSurfaceTitles.Add(p.PartTitle);
+                        }
+                    }
+                }
+            }
+
+            if (isAircraftMode && report.ControlSurfaceCount > 0)
+            {
+                if (report.MixedControlSurfaceCount > 0)
+                {
+                    report.ControlAxesAdvice = string.Format(
+                        "{0} superfície(s) com arfagem/rolagem/guinada misturados — isole cada eixo (só Roll nas asas, só Pitch nos profundores/canards, só Yaw no leme) para evitar tremor no SAS.",
+                        report.MixedControlSurfaceCount);
+                }
+                else
+                {
+                    report.ControlAxesAdvice = "Eixos de controle separados (arfagem, rolagem e guinada isolados).";
                 }
             }
 

@@ -31,7 +31,10 @@ namespace KSPCopilot.AeroXRay
         private float _nextAllowedInspectTime;
 
         public string Id { get { return ModuleId; } }
-        public string DisplayName { get { return "Raio-X Aero (VAB)"; } }
+        public string DisplayName
+        {
+            get { return EditorDriver.editorFacility == EditorFacility.SPH ? "Raio-X Aero (SPH)" : "Raio-X Aero (VAB)"; }
+        }
         public CopilotScene SupportedScenes { get { return CopilotScene.Editor; } }
 
         public bool IsVisible
@@ -155,9 +158,12 @@ namespace KSPCopilot.AeroXRay
                 return;
             }
 
-            // Calcula Centro de Massa (Y medio ponderado por massa umida, ignorando LaunchClamps)
+            bool isSph = EditorDriver.editorFacility == EditorFacility.SPH;
+            Vector3 forwardAxis = isSph ? Vector3.forward : Vector3.up;
+
+            // Calcula Centro de Massa 3D ponderado por massa umida (ignorando LaunchClamps)
             double totalMass = 0.0;
-            double weightedY = 0.0;
+            Vector3d weightedPos = Vector3d.zero;
             for (int i = 0; i < ship.Parts.Count; i++)
             {
                 Part p = ship.Parts[i];
@@ -166,9 +172,12 @@ namespace KSPCopilot.AeroXRay
                 double m = p.mass + p.GetResourceMass();
                 if (m <= 0.0) continue;
                 totalMass += m;
-                weightedY += m * p.transform.position.y;
+                Vector3 pos = p.transform.position;
+                weightedPos += new Vector3d(pos.x, pos.y, pos.z) * m;
             }
-            double comY = totalMass > 0.0 ? (weightedY / totalMass) : 0.0;
+            Vector3 comPos = totalMass > 0.0
+                ? new Vector3((float)(weightedPos.x / totalMass), (float)(weightedPos.y / totalMass), (float)(weightedPos.z / totalMass))
+                : Vector3.zero;
 
             for (int i = 0; i < ship.Parts.Count; i++)
             {
@@ -180,13 +189,17 @@ namespace KSPCopilot.AeroXRay
 
                 bool hasOpenTop;
                 int openNodeSize;
-                CheckOpenTopStackNode(p, out hasOpenTop, out openNodeSize);
+                CheckOpenTopStackNode(p, forwardAxis, out hasOpenTop, out openNodeSize);
 
-                double frontalScore = EstimateFrontalDragScore(p);
+                double frontalScore = EstimateFrontalDragScore(p, forwardAxis);
 
                 bool isFin;
+                bool isCtrl;
+                bool pitchOn;
+                bool yawOn;
+                bool rollOn;
                 double finLift;
-                CheckAeroFin(p, out isFin, out finLift);
+                CheckAeroFin(p, out isFin, out isCtrl, out pitchOn, out yawOn, out rollOn, out finLift);
 
                 var info = new VabAeroPartInfo
                 {
@@ -197,14 +210,18 @@ namespace KSPCopilot.AeroXRay
                     OpenTopNodeSize = openNodeSize,
                     FrontalAreaDragScore = frontalScore,
                     IsAeroFinOrControlSurface = isFin,
-                    VerticalOffsetFromComMeters = p.transform.position.y - comY,
+                    IsControlSurface = isCtrl,
+                    PitchEnabled = pitchOn,
+                    YawEnabled = yawOn,
+                    RollEnabled = rollOn,
+                    VerticalOffsetFromComMeters = Vector3.Dot(p.transform.position - comPos, forwardAxis),
                     FinLiftRating = finLift
                 };
 
                 _partInfos.Add(info);
             }
 
-            _report = VabAeroInspector.Inspect(_partInfos);
+            _report = VabAeroInspector.Inspect(_partInfos, isSph);
             if (_window != null)
             {
                 _window.Report = _report;
@@ -235,7 +252,7 @@ namespace KSPCopilot.AeroXRay
             PartHighlightService.HighlightRankedParts(_rankedHighlightParts);
         }
 
-        private static void CheckOpenTopStackNode(Part part, out bool hasOpenTop, out int nodeSize)
+        private static void CheckOpenTopStackNode(Part part, Vector3 forwardAxis, out bool hasOpenTop, out int nodeSize)
         {
             hasOpenTop = false;
             nodeSize = 0;
@@ -265,9 +282,9 @@ namespace KSPCopilot.AeroXRay
                     continue;
                 }
 
-                // Direcao mundial do no: se aponta para cima no VAB (+Y), e um no frontal exposto
+                // Direcao mundial do no projetada no eixo frontal (VAB: +Y, SPH: +Z)
                 Vector3 worldDir = part.transform.TransformDirection(node.orientation);
-                if (worldDir.y > 0.65f)
+                if (Vector3.Dot(worldDir, forwardAxis) > 0.65f)
                 {
                     hasOpenTop = true;
                     if (node.size > nodeSize) nodeSize = node.size;
@@ -293,27 +310,58 @@ namespace KSPCopilot.AeroXRay
             return false;
         }
 
-        private static double EstimateFrontalDragScore(Part part)
+        private static double EstimateFrontalDragScore(Part part, Vector3 forwardAxis)
         {
             if (part.DragCubes == null) return 0.0;
 
             float[] areas = part.DragCubes.WeightedArea;
             float[] drags = part.DragCubes.WeightedDrag;
-            if (areas == null || drags == null || areas.Length <= DragFaceYp || drags.Length <= DragFaceYp)
+            if (areas == null || drags == null || areas.Length < 6 || drags.Length < 6)
             {
                 return 0.0;
             }
 
-            double area = areas[DragFaceYp];
-            double cd = drags[DragFaceYp];
+            // Determina qual face do DragCube (0=XP, 1=XN, 2=YP, 3=YN, 4=ZP, 5=ZN) encara o fluxo frontal
+            Vector3 localFwd = part.transform.InverseTransformDirection(forwardAxis);
+            int faceIdx = DragFaceYp;
+            float ax = Mathf.Abs(localFwd.x);
+            float ay = Mathf.Abs(localFwd.y);
+            float az = Mathf.Abs(localFwd.z);
+
+            if (ax >= ay && ax >= az)
+            {
+                faceIdx = localFwd.x >= 0f ? 0 : 1;
+            }
+            else if (ay >= ax && ay >= az)
+            {
+                faceIdx = localFwd.y >= 0f ? 2 : 3;
+            }
+            else
+            {
+                faceIdx = localFwd.z >= 0f ? 4 : 5;
+            }
+
+            double area = areas[faceIdx];
+            double cd = drags[faceIdx];
             if (area <= 0.0 || cd <= 0.0) return 0.0;
 
             return area * cd;
         }
 
-        private static void CheckAeroFin(Part part, out bool isFin, out double liftRating)
+        private static void CheckAeroFin(
+            Part part,
+            out bool isFin,
+            out bool isControlSurface,
+            out bool pitchEnabled,
+            out bool yawEnabled,
+            out bool rollEnabled,
+            out double liftRating)
         {
             isFin = false;
+            isControlSurface = false;
+            pitchEnabled = false;
+            yawEnabled = false;
+            rollEnabled = false;
             liftRating = 0.0;
             if (part.Modules == null) return;
 
@@ -321,11 +369,15 @@ namespace KSPCopilot.AeroXRay
 
             for (int i = 0; i < part.Modules.Count; i++)
             {
-                // Superficies de controle (aletas moveis / lemes como tailfin, AV-R8, Delta-Deluxe)
+                // Superficies de controle (aletas moveis / lemes / ailerons / canards)
                 ModuleControlSurface ctrl = part.Modules[i] as ModuleControlSurface;
                 if (ctrl != null && ctrl.deflectionLiftCoeff > 0.05f)
                 {
                     isFin = true;
+                    isControlSurface = true;
+                    if (!ctrl.ignorePitch) pitchEnabled = true;
+                    if (!ctrl.ignoreYaw) yawEnabled = true;
+                    if (!ctrl.ignoreRoll) rollEnabled = true;
                     liftRating += ctrl.deflectionLiftCoeff;
                     continue;
                 }

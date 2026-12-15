@@ -214,6 +214,23 @@ namespace KSPCopilot.Math.Tests
             Assert.False(report.Burnout.RemainingGroupLosesGimbal);
             Assert.Equal("TWR PÓS-SRB BAIXO", report.Burnout.WarningHeadline);
         }
+
+        [Fact]
+        public void Analyze_AircraftModeJetFighter_ClassifiesTwr105AsHighPerformanceWithoutRocketLimiter()
+        {
+            // Cenario XF-119 no SPH: 16.47 t, 2x Panther = 170 kN -> TWR ~1.05
+            var engines = new List<EngineSpec>
+            {
+                new EngineSpec(0, "Panther", 1, false, true, 85.0, 0.0, 100.0),
+                new EngineSpec(1, "Panther", 1, false, true, 85.0, 0.0, 100.0)
+            };
+            var config = new TwrConfig { Mode = VehicleMode.Aircraft };
+            VabTwrReport report = TwrAnalyzer.Analyze(16.47, KerbinG, engines, null, config);
+
+            Assert.Equal(TwrStatus.Green, report.Status);
+            Assert.Equal("ALTA PERFORMANCE", report.Headline);
+            Assert.False(report.Suggestion.HasSuggestion);
+        }
     }
 }
 

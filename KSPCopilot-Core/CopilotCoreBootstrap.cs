@@ -26,6 +26,9 @@ namespace KSPCopilot.Core
             GameEvents.onGUIApplicationLauncherReady.Add(OnAppLauncherReady);
             GameEvents.onGUIApplicationLauncherDestroyed.Add(OnAppLauncherDestroyed);
             GameEvents.onGameSceneLoadRequested.Add(OnSceneChange);
+            GameEvents.onLevelWasLoaded.Add(OnLevelWasLoaded);
+            GameEvents.onHideUI.Add(OnHideUI);
+            GameEvents.onShowUI.Add(OnShowUI);
             _toolbarEventsHooked = true;
 
             Debug.Log("[KSPCopilot.Core] Inicializado v" + ModVersion);
@@ -38,6 +41,9 @@ namespace KSPCopilot.Core
                 GameEvents.onGUIApplicationLauncherReady.Remove(OnAppLauncherReady);
                 GameEvents.onGUIApplicationLauncherDestroyed.Remove(OnAppLauncherDestroyed);
                 GameEvents.onGameSceneLoadRequested.Remove(OnSceneChange);
+                GameEvents.onLevelWasLoaded.Remove(OnLevelWasLoaded);
+                GameEvents.onHideUI.Remove(OnHideUI);
+                GameEvents.onShowUI.Remove(OnShowUI);
             }
 
             RemoveToolbarButton();
@@ -59,6 +65,8 @@ namespace KSPCopilot.Core
 
         private void OnSceneChange(GameScenes scene)
         {
+            CopilotWindowBase.IsSceneTransitioning = true;
+
             if (_hubWindow != null)
             {
                 _hubWindow.IsVisible = false;
@@ -69,6 +77,22 @@ namespace KSPCopilot.Core
             {
                 _toolbarButton.SetFalse(false);
             }
+        }
+
+        private void OnLevelWasLoaded(GameScenes scene)
+        {
+            CopilotWindowBase.IsSceneTransitioning = (scene == GameScenes.LOADING || scene == GameScenes.LOADINGBUFFER);
+            CopilotWindowBase.IsHudHidden = false;
+        }
+
+        private void OnHideUI()
+        {
+            CopilotWindowBase.IsHudHidden = true;
+        }
+
+        private void OnShowUI()
+        {
+            CopilotWindowBase.IsHudHidden = false;
         }
 
         private void OnAppLauncherReady()

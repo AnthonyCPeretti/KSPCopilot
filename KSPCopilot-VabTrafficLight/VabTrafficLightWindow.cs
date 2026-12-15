@@ -18,6 +18,7 @@ namespace KSPCopilot.VabTrafficLight
         private readonly Action<int> _onSelectAltitudePreset;
         private readonly Action<double> _onTargetTwrChanged;
         private readonly Action<double> _onSafetyMarginChanged;
+        private readonly Action<VehicleMode> _onModeChanged;
 
         public VabTwrReport CurrentReport { get; set; }
         public CelestialBody SelectedBody { get; set; }
@@ -33,8 +34,9 @@ namespace KSPCopilot.VabTrafficLight
             Action<int> onCycleBody,
             Action<int> onSelectAltitudePreset,
             Action<double> onTargetTwrChanged,
-            Action<double> onSafetyMarginChanged)
-            : base("vab_traffic_light", "Semáforo VAB — TWR", 320f, 120f, 326f, 100f)
+            Action<double> onSafetyMarginChanged,
+            Action<VehicleMode> onModeChanged)
+            : base("vab_traffic_light", "Semáforo Editor — TWR", 320f, 120f, 326f, 100f)
         {
             _onApplySuggestion = onApplySuggestion;
             _onSelectBody = onSelectBody;
@@ -42,6 +44,7 @@ namespace KSPCopilot.VabTrafficLight
             _onSelectAltitudePreset = onSelectAltitudePreset;
             _onTargetTwrChanged = onTargetTwrChanged;
             _onSafetyMarginChanged = onSafetyMarginChanged;
+            _onModeChanged = onModeChanged;
         }
 
         protected override void DrawContents()
@@ -49,17 +52,37 @@ namespace KSPCopilot.VabTrafficLight
             VabTwrReport report = CurrentReport;
             if (report == null)
             {
-                GUILayout.Label("Monte um foguete no VAB para iniciar o diagnóstico.", CopilotTheme.MutedLabelStyle);
+                GUILayout.Label("Monte uma nave no editor para iniciar o diagnóstico.", CopilotTheme.MutedLabelStyle);
                 return;
             }
 
+            DrawModeSelector();
             DrawTrafficLightHeader(report);
             DrawBurnoutWarning(report);
             DrawTelemetrySummary(report);
             DrawBodyAndAltitudeControls();
-            DrawTargetAndMarginControls();
-            DrawSuggestionCard(report);
-            DrawUpperStageWarnings(report);
+            if (Config == null || Config.Mode == VehicleMode.Rocket)
+            {
+                DrawTargetAndMarginControls();
+                DrawSuggestionCard(report);
+                DrawUpperStageWarnings(report);
+            }
+        }
+
+        private void DrawModeSelector()
+        {
+            if (Config == null) return;
+            GUILayout.BeginHorizontal();
+            bool isRocket = Config.Mode == VehicleMode.Rocket;
+            if (GUILayout.Button("Foguete (VAB)", isRocket ? CopilotTheme.SelectedButtonStyle : CopilotTheme.ButtonStyle))
+            {
+                _onModeChanged(VehicleMode.Rocket);
+            }
+            if (GUILayout.Button("Avião (SPH)", !isRocket ? CopilotTheme.SelectedButtonStyle : CopilotTheme.ButtonStyle))
+            {
+                _onModeChanged(VehicleMode.Aircraft);
+            }
+            GUILayout.EndHorizontal();
         }
 
         private void DrawTrafficLightHeader(VabTwrReport report)

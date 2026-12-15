@@ -126,6 +126,30 @@ namespace KSPCopilot.Math.Tests
             Assert.Equal(AeroStabilityStatus.Good, good.StabilityStatus);
             Assert.Equal(2, good.TailFinCount);
         }
+
+        [Fact]
+        public void VabAeroInspector_SphAircraftMode_DetectsMixedVsSeparatedControlAxes()
+        {
+            var mixedPlane = new List<VabAeroPartInfo>
+            {
+                new VabAeroPartInfo { PartKey = 1, PartTitle = "Elevon 2", IsAeroFinOrControlSurface = true, IsControlSurface = true, PitchEnabled = true, YawEnabled = true, RollEnabled = true, VerticalOffsetFromComMeters = -2.0, FinLiftRating = 0.6 },
+                new VabAeroPartInfo { PartKey = 2, PartTitle = "Tail Fin", IsAeroFinOrControlSurface = true, IsControlSurface = true, PitchEnabled = false, YawEnabled = true, RollEnabled = false, VerticalOffsetFromComMeters = -4.0, FinLiftRating = 0.8 }
+            };
+            VabAeroInspectionReport mixedReport = VabAeroInspector.Inspect(mixedPlane, isAircraftMode: true);
+            Assert.True(mixedReport.IsAircraftMode);
+            Assert.Equal(1, mixedReport.MixedControlSurfaceCount);
+            Assert.Contains("Elevon 2", mixedReport.MixedControlSurfaceTitles);
+
+            var cleanXf119 = new List<VabAeroPartInfo>
+            {
+                new VabAeroPartInfo { PartKey = 1, PartTitle = "Elevon 2", IsAeroFinOrControlSurface = true, IsControlSurface = true, PitchEnabled = false, YawEnabled = false, RollEnabled = true, VerticalOffsetFromComMeters = -2.0, FinLiftRating = 0.6 },
+                new VabAeroPartInfo { PartKey = 2, PartTitle = "Canard", IsAeroFinOrControlSurface = true, IsControlSurface = true, PitchEnabled = true, YawEnabled = false, RollEnabled = false, VerticalOffsetFromComMeters = 2.0, FinLiftRating = 0.3 },
+                new VabAeroPartInfo { PartKey = 3, PartTitle = "Tail Fin", IsAeroFinOrControlSurface = true, IsControlSurface = true, PitchEnabled = false, YawEnabled = true, RollEnabled = false, VerticalOffsetFromComMeters = -4.0, FinLiftRating = 1.0 }
+            };
+            VabAeroInspectionReport cleanReport = VabAeroInspector.Inspect(cleanXf119, isAircraftMode: true);
+            Assert.Equal(0, cleanReport.MixedControlSurfaceCount);
+            Assert.Equal(AeroStabilityStatus.Good, cleanReport.StabilityStatus);
+        }
     }
 }
 

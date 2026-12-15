@@ -41,6 +41,13 @@ namespace KSPCopilot.Math.Propulsion
             if (activeEngineCount <= 0) return TwrStatus.NoEngines;
             if (config == null) config = new TwrConfig();
 
+            if (config.Mode == VehicleMode.Aircraft)
+            {
+                if (twr < 0.25) return TwrStatus.CannotLift;
+                if (twr < 0.40) return TwrStatus.YellowLow;
+                return TwrStatus.Green;
+            }
+
             if (twr < 1.0) return TwrStatus.CannotLift;
             if (twr < config.RedLowMax) return TwrStatus.RedLow;
             if (twr < config.YellowLowMax) return TwrStatus.YellowLow;
@@ -133,19 +140,26 @@ namespace KSPCopilot.Math.Propulsion
             report.MaxPossibleTwr = ComputeTwr(maxThrust, totalMassTon, gravityMs2);
             report.Status = ClassifyTwr(report.CurrentTwr, launchEngines.Count, config);
 
-            PopulateDiagnostics(report);
+            PopulateDiagnostics(report, config);
             report.Burnout = ComputeBurnoutAnalysis(
                 launchEngines,
                 totalMassTon,
                 gravityMs2,
                 launchStageLiquidPropellantTon,
                 config);
-            report.Suggestion = ComputeSrbFirstSuggestion(
-                launchEngines,
-                totalMassTon,
-                gravityMs2,
-                config,
-                report.Burnout);
+            report.Suggestion = config.Mode == VehicleMode.Aircraft
+                ? new LimiterSuggestion
+                {
+                    HasSuggestion = false,
+                    PredictedTwr = report.CurrentTwr,
+                    Summary = "Modo Avião: ajuste a potência diretamente no acelerador em voo."
+                }
+                : ComputeSrbFirstSuggestion(
+                    launchEngines,
+                    totalMassTon,
+                    gravityMs2,
+                    config,
+                    report.Burnout);
 
             AnalyzeUpperStages(report, allEngines, stageMassByIndex, launchStage, config);
 
@@ -531,8 +545,40 @@ namespace KSPCopilot.Math.Propulsion
             return result;
         }
 
-        private static void PopulateDiagnostics(VabTwrReport report)
+        private static void PopulateDiagnostics(VabTwrReport report, TwrConfig config)
         {
+            if (config != null && config.Mode == VehicleMode.Aircraft)
+            {
+                switch (report.Status)
+                {
+                    case TwrStatus.CannotLift:
+                        report.Headline = "EMPUXO INSUFICIENTE";
+                        report.Advice = "TWR < 0.25 — difícil acelerar na pista mesmo com boa sustentação.";
+                        break;
+                    case TwrStatus.YellowLow:
+                        report.Headline = "PISTA LONGA";
+                        report.Advice = "Decola horizontalmente, mas exige pista longa e boa área de asa.";
+                        break;
+                    case TwrStatus.Green:
+                        if (report.CurrentTwr >= 1.0)
+                        {
+                            report.Headline = "ALTA PERFORMANCE";
+                            report.Advice = "TWR ≥ 1.00 — potência de caça (capaz de acelerar subindo na vertical).";
+                        }
+                        else
+                        {
+                            report.Headline = "CRUZEIRO / SSTO";
+                            report.Advice = "Boa relação empuxo/peso para decolagem horizontal na pista.";
+                        }
+                        break;
+                    default:
+                        report.Headline = "SEM MOTORES";
+                        report.Advice = "Adicione motores ativos ao avião.";
+                        break;
+                }
+                return;
+            }
+
             switch (report.Status)
             {
                 case TwrStatus.CannotLift:

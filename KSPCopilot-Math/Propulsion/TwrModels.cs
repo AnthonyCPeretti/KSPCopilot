@@ -2,6 +2,12 @@ using System.Collections.Generic;
 
 namespace KSPCopilot.Math.Propulsion
 {
+    public enum VehicleMode
+    {
+        Rocket,
+        Aircraft
+    }
+
     public enum TwrStatus
     {
         NoEngines,
@@ -15,6 +21,7 @@ namespace KSPCopilot.Math.Propulsion
 
     public sealed class TwrConfig
     {
+        public VehicleMode Mode { get; set; } = VehicleMode.Rocket;
         public double TargetTwr { get; set; } = 1.50;
         public double SafetyMarginPercent { get; set; } = 5.0;
         public double MinSrbLimiterPercent { get; set; } = 20.0;

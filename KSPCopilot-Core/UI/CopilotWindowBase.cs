@@ -22,6 +22,9 @@ namespace KSPCopilot.Core.UI
         public string Title { get; protected set; }
         protected virtual bool UseAnchoredPosition { get { return false; } }
 
+        public static bool IsSceneTransitioning { get; set; }
+        public static bool IsHudHidden { get; set; }
+
         protected CopilotWindowBase(string settingsKey, string title, float defaultX, float defaultY, float width, float height)
         {
             _settingsKey = settingsKey;
@@ -42,7 +45,11 @@ namespace KSPCopilot.Core.UI
 
         public void Draw()
         {
-            if (!IsVisible)
+            if (!IsVisible ||
+                IsSceneTransitioning ||
+                IsHudHidden ||
+                HighLogic.LoadedScene == GameScenes.LOADING ||
+                HighLogic.LoadedScene == GameScenes.LOADINGBUFFER)
             {
                 _isDragging = false;
                 ReleaseInputLock();

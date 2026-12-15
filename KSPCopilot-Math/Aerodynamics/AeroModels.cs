@@ -113,6 +113,10 @@ namespace KSPCopilot.Math.Aerodynamics
         public int OpenTopNodeSize { get; set; }
         public double FrontalAreaDragScore { get; set; }
         public bool IsAeroFinOrControlSurface { get; set; }
+        public bool IsControlSurface { get; set; }
+        public bool PitchEnabled { get; set; }
+        public bool YawEnabled { get; set; }
+        public bool RollEnabled { get; set; }
         public double VerticalOffsetFromComMeters { get; set; }
         public double FinLiftRating { get; set; }
 
@@ -143,6 +147,11 @@ namespace KSPCopilot.Math.Aerodynamics
         public List<string> OpenTopNodePartTitles { get; } = new List<string>();
         public int FinCount { get; set; }
         public int TailFinCount { get; set; }
+        public bool IsAircraftMode { get; set; }
+        public int ControlSurfaceCount { get; set; }
+        public int MixedControlSurfaceCount { get; set; }
+        public List<string> MixedControlSurfaceTitles { get; } = new List<string>();
+        public string ControlAxesAdvice { get; set; }
         public AeroStabilityStatus StabilityStatus { get; set; }
         public string StabilityHeadline { get; set; }
         public string StabilityAdvice { get; set; }
@@ -151,6 +160,7 @@ namespace KSPCopilot.Math.Aerodynamics
 
         public VabAeroInspectionReport()
         {
+            ControlAxesAdvice = string.Empty;
             StabilityHeadline = string.Empty;
             StabilityAdvice = string.Empty;
             DragHeadline = string.Empty;
