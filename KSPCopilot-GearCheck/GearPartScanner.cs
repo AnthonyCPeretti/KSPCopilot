@@ -75,7 +75,32 @@ namespace KSPCopilot.GearCheck
                 Part p = ship.Parts[i];
                 if (p == null || IsLaunchClamp(p)) continue;
 
-                ModuleWheelBase wb = p.FindModuleImplementing<ModuleWheelBase>();
+                ModuleWheelBase wb = null;
+                ModuleWheelSuspension susp = null;
+                ModuleWheelDamage dmg = null;
+                ModuleWheelSteering steer = null;
+                ModuleWheelBrakes brakes = null;
+
+                if (p.Modules != null)
+                {
+                    for (int m = 0; m < p.Modules.Count; m++)
+                    {
+                        PartModule pm = p.Modules[m];
+                        if (pm == null) continue;
+
+                        if (wb == null && pm is ModuleWheelBase)
+                            wb = (ModuleWheelBase)pm;
+                        else if (susp == null && pm is ModuleWheelSuspension)
+                            susp = (ModuleWheelSuspension)pm;
+                        else if (dmg == null && pm is ModuleWheelDamage)
+                            dmg = (ModuleWheelDamage)pm;
+                        else if (steer == null && pm is ModuleWheelSteering)
+                            steer = (ModuleWheelSteering)pm;
+                        else if (brakes == null && pm is ModuleWheelBrakes)
+                            brakes = (ModuleWheelBrakes)pm;
+                    }
+                }
+
                 if (wb == null) continue;
 
                 int key = p.GetInstanceID();
@@ -85,11 +110,6 @@ namespace KSPCopilot.GearCheck
                 GearUnitKind kind = wb.wheelType == WheelType.LEG
                     ? GearUnitKind.LandingLeg
                     : (wb.wheelType == WheelType.MOTORIZED ? GearUnitKind.RoverWheel : GearUnitKind.RetractableOrFixedWheel);
-
-                ModuleWheelSuspension susp = p.FindModuleImplementing<ModuleWheelSuspension>();
-                ModuleWheelDamage dmg = p.FindModuleImplementing<ModuleWheelDamage>();
-                ModuleWheelSteering steer = p.FindModuleImplementing<ModuleWheelSteering>();
-                ModuleWheelBrakes brakes = p.FindModuleImplementing<ModuleWheelBrakes>();
 
                 if (controlCache != null && (steer != null || brakes != null))
                 {

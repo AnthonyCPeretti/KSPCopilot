@@ -23,6 +23,11 @@ namespace KSPCopilot.AeroXRay
 
         internal bool HighlightEnabled { get; set; }
 
+        // Cached GUILayoutOption arrays to avoid per-frame allocations
+        private static readonly GUILayoutOption[] OptW30 = { GUILayout.Width(30f) };
+        private static readonly GUILayoutOption[] OptW60 = { GUILayout.Width(60f) };
+        private static readonly GUILayoutOption[] OptW180 = { GUILayout.Width(180f) };
+
         public VabAeroWindow(Action onToggleHighlight)
             : base("vab_aero_xray", "Raio-X Aero — Editor", 660f, 120f, 320f, 100f)
         {
@@ -200,10 +205,10 @@ namespace KSPCopilot.AeroXRay
                     var entry = topDrag[i];
                     GUILayout.BeginHorizontal();
                     {
-                        GUILayout.Label(RankTags[i], CopilotTheme.MutedLabelStyle, GUILayout.Width(30f));
+                        GUILayout.Label(RankTags[i], CopilotTheme.MutedLabelStyle, OptW30);
                         GUILayout.Label(entry.PartTitle, CopilotTheme.LabelStyle);
                         GUILayout.FlexibleSpace();
-                        GUILayout.Label(_topDragPercents[i], CopilotTheme.ValueLabelStyle, GUILayout.Width(60f));
+                        GUILayout.Label(_topDragPercents[i], CopilotTheme.ValueLabelStyle, OptW60);
                     }
                     GUILayout.EndHorizontal();
                 }
@@ -218,7 +223,7 @@ namespace KSPCopilot.AeroXRay
                 {
                     GUILayout.FlexibleSpace();
                     string btnText = HighlightEnabled ? "Desativar Destaque 3D" : "Ativar Destaque 3D";
-                    if (GUILayout.Button(btnText, HighlightEnabled ? CopilotTheme.SelectedButtonStyle : CopilotTheme.AccentButtonStyle, GUILayout.Width(180f)))
+                    if (GUILayout.Button(btnText, HighlightEnabled ? CopilotTheme.SelectedButtonStyle : CopilotTheme.AccentButtonStyle, OptW180))
                     {
                         _onToggleHighlight?.Invoke();
                     }

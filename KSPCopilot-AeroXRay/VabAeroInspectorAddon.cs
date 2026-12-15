@@ -311,13 +311,15 @@ namespace KSPCopilot.AeroXRay
         {
             if (string.IsNullOrEmpty(nodeId)) return false;
 
-            string id = nodeId.ToLowerInvariant();
-            if (id.Contains("interstage") || id.Contains("core_") || id.Contains("inner") || id.Contains("payload"))
+            if (nodeId.IndexOf("interstage", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                nodeId.IndexOf("core_", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                nodeId.IndexOf("inner", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                nodeId.IndexOf("payload", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 return true;
             }
 
-            if (isServiceOrCargoBay && !string.Equals(id, "top", StringComparison.Ordinal))
+            if (isServiceOrCargoBay && !string.Equals(nodeId, "top", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

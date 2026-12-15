@@ -49,7 +49,7 @@ namespace KSPCopilot.Math.Aerodynamics
 
         public void Update(IList<PartDragSample> samples, double totalDragKN, double dtSec)
         {
-            if (dtSec <= 0.0) return;
+            if (double.IsNaN(dtSec) || double.IsInfinity(dtSec) || dtSec <= 0.0) return;
 
             for (int i = 0; i < _trackedCount; i++)
             {
@@ -61,7 +61,7 @@ namespace KSPCopilot.Math.Aerodynamics
                 for (int i = 0; i < samples.Count; i++)
                 {
                     PartDragSample sample = samples[i];
-                    if (sample.DragKN <= 0.0) continue;
+                    if (double.IsNaN(sample.DragKN) || double.IsInfinity(sample.DragKN) || sample.DragKN <= 0.0) continue;
 
                     int idx = FindOrAddPartKey(sample.PartKey, sample.PartTitle);
                     if (idx < 0) continue;
@@ -75,6 +75,11 @@ namespace KSPCopilot.Math.Aerodynamics
             }
 
             // Decai pecas que nao apareceram neste tick (ex.: descartadas em estagio ou sem arrasto)
+            if (double.IsNaN(totalDragKN) || double.IsInfinity(totalDragKN) || totalDragKN < 0.0)
+            {
+                totalDragKN = 0.0;
+            }
+
             double sumEma = 0.0;
             int top1 = -1, top2 = -1, top3 = -1;
             double max1 = 0.0, max2 = 0.0, max3 = 0.0;

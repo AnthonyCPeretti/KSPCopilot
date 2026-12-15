@@ -28,6 +28,11 @@ namespace KSPCopilot.GearCheck
         internal bool HighlightEnabled { get; set; }
         internal string LastActionFeedback { get; private set; }
 
+        // Cached GUILayoutOption arrays to avoid per-frame allocations
+        private static readonly GUILayoutOption[] OptW60 = { GUILayout.Width(60f) };
+        private static readonly GUILayoutOption[] OptW28 = { GUILayout.Width(28f) };
+        private static readonly GUILayoutOption[] OptW160 = { GUILayout.Width(160f) };
+
         internal void SetState(GearInspectionReport report, CelestialBody body, bool highlightEnabled)
         {
             Report = report;
@@ -146,7 +151,7 @@ namespace KSPCopilot.GearCheck
                 // Second row: < button, label, > button
                 GUILayout.BeginHorizontal();
                 {
-                    if (GUILayout.Button("<", CopilotTheme.ButtonStyle, GUILayout.Width(28f)))
+                    if (GUILayout.Button("<", CopilotTheme.ButtonStyle, OptW28))
                     {
                         _onCycleBody(-1);
                     }
@@ -155,7 +160,7 @@ namespace KSPCopilot.GearCheck
 
                     GUILayout.FlexibleSpace();
 
-                    if (GUILayout.Button(">", CopilotTheme.ButtonStyle, GUILayout.Width(28f)))
+                    if (GUILayout.Button(">", CopilotTheme.ButtonStyle, OptW28))
                     {
                         _onCycleBody(1);
                     }
@@ -246,7 +251,7 @@ namespace KSPCopilot.GearCheck
                                 break;
                         }
 
-                        GUILayout.Label(statusTag, statusStyle, GUILayout.Width(60f));
+                        GUILayout.Label(statusTag, statusStyle, OptW60);
                         GUILayout.Label(check.Title, CopilotTheme.LabelStyle);
                         GUILayout.FlexibleSpace();
 
@@ -277,7 +282,7 @@ namespace KSPCopilot.GearCheck
                 if (report.FlaggedPartKeys.Count > 0)
                 {
                     string btnText = HighlightEnabled ? "Desativar Destaque 3D" : "Destaque 3D";
-                    if (GUILayout.Button(btnText, HighlightEnabled ? CopilotTheme.SelectedButtonStyle : CopilotTheme.AccentButtonStyle, GUILayout.Width(160f)))
+                    if (GUILayout.Button(btnText, HighlightEnabled ? CopilotTheme.SelectedButtonStyle : CopilotTheme.AccentButtonStyle, OptW160))
                     {
                         _onToggleHighlight?.Invoke();
                     }

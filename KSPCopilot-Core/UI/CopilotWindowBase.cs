@@ -43,6 +43,8 @@ namespace KSPCopilot.Core.UI
         public static bool IsSceneTransitioning { get; set; }
         public static bool IsHudHidden { get; set; }
 
+        private readonly GUILayoutOption[] _windowWidthOpt;
+
         protected CopilotWindowBase(string settingsKey, string title, float defaultX, float defaultY, float width, float height)
         {
             _settingsKey = settingsKey;
@@ -50,6 +52,7 @@ namespace KSPCopilot.Core.UI
             _windowId = ComputeStableWindowId("KSPCopilot_" + settingsKey);
             Title = title;
             _lastKnownHeight = height > 40f ? height : 100f;
+            _windowWidthOpt = new[] { GUILayout.Width(width) };
 
             Vector2 pos = CopilotSettings.Instance.GetWindowPosition(settingsKey, new Vector2(defaultX, defaultY));
             WindowRect = new Rect(pos.x, pos.y, width, height);
@@ -109,7 +112,7 @@ namespace KSPCopilot.Core.UI
                 DrawInternal,
                 Title,
                 CopilotTheme.WindowStyle,
-                GUILayout.Width(WindowRect.width));
+                _windowWidthOpt);
 
             if (WindowRect.height > 20f)
             {

@@ -26,3 +26,9 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
+# Local shared agent skills junction (canonical folder lives in ..\ .agents\skills)
+.agents/
+.clinerules/
+AGENTS.md
+
+

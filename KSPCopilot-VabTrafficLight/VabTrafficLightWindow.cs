@@ -45,6 +45,14 @@ namespace KSPCopilot.VabTrafficLight
         public TwrConfig Config { get; set; }
         public string LastActionFeedback { get; set; }
 
+        // Cached GUILayoutOption arrays to avoid per-frame allocations
+        private static readonly GUILayoutOption[] OptW138 = { GUILayout.Width(138f) };
+        private static readonly GUILayoutOption[] OptMinW135H28 = { GUILayout.MinWidth(135f), GUILayout.Height(28f) };
+        private static readonly GUILayoutOption[] OptW28 = { GUILayout.Width(28f) };
+        private static readonly GUILayoutOption[] OptW72 = { GUILayout.Width(72f) };
+        private static readonly GUILayoutOption[] OptW42 = { GUILayout.Width(42f) };
+        private static readonly GUILayoutOption[] OptW26 = { GUILayout.Width(26f) };
+
         public void SetState(
             VabTwrReport report,
             CelestialBody body,
@@ -208,11 +216,11 @@ namespace KSPCopilot.VabTrafficLight
 
             Color prevColor = GUI.contentColor;
             GUI.contentColor = GetStatusColor(report.Status);
-            GUILayout.Label(_twrText, CopilotTheme.BigMetricStyle, GUILayout.Width(138f));
+            GUILayout.Label(_twrText, CopilotTheme.BigMetricStyle, OptW138);
             GUI.contentColor = prevColor;
 
             GUILayout.FlexibleSpace();
-            GUILayout.Label(report.Headline, GetBadgeStyle(report.Status), GUILayout.MinWidth(135f), GUILayout.Height(28f));
+            GUILayout.Label(report.Headline, GetBadgeStyle(report.Status), OptMinW135H28);
 
             GUILayout.EndHorizontal();
 
@@ -292,13 +300,13 @@ namespace KSPCopilot.VabTrafficLight
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("<", CopilotTheme.ButtonStyle, GUILayout.Width(28f)))
+            if (GUILayout.Button("<", CopilotTheme.ButtonStyle, OptW28))
             {
                 _onCycleBody(-1);
             }
             GUILayout.Label(_bodyInfoText, CopilotTheme.LabelStyle);
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button(">", CopilotTheme.ButtonStyle, GUILayout.Width(28f)))
+            if (GUILayout.Button(">", CopilotTheme.ButtonStyle, OptW28))
             {
                 _onCycleBody(1);
             }
@@ -307,7 +315,7 @@ namespace KSPCopilot.VabTrafficLight
             if (SelectedBody != null && SelectedBody.atmosphere)
             {
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("Alt:", CopilotTheme.MutedLabelStyle, GUILayout.Width(28f));
+                GUILayout.Label("Alt:", CopilotTheme.MutedLabelStyle, OptW28);
                 for (int i = 0; i < AltitudePresetLabels.Length; i++)
                 {
                     bool selected = SelectedAltitudePreset == i;
@@ -330,14 +338,14 @@ namespace KSPCopilot.VabTrafficLight
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("Alvo TWR:", CopilotTheme.LabelStyle, GUILayout.Width(72f));
-            if (GUILayout.Button("-", CopilotTheme.ButtonStyle, GUILayout.Width(26f)))
+            GUILayout.Label("Alvo TWR:", CopilotTheme.LabelStyle, OptW72);
+            if (GUILayout.Button("-", CopilotTheme.ButtonStyle, OptW26))
             {
                 double next = System.Math.Max(1.10, System.Math.Round(Config.TargetTwr - 0.05, 2));
                 _onTargetTwrChanged(next);
             }
-            GUILayout.Label(_targetTwrText, CopilotTheme.ValueLabelStyle, GUILayout.Width(42f));
-            if (GUILayout.Button("+", CopilotTheme.ButtonStyle, GUILayout.Width(26f)))
+            GUILayout.Label(_targetTwrText, CopilotTheme.ValueLabelStyle, OptW42);
+            if (GUILayout.Button("+", CopilotTheme.ButtonStyle, OptW26))
             {
                 double next = System.Math.Min(2.20, System.Math.Round(Config.TargetTwr + 0.05, 2));
                 _onTargetTwrChanged(next);
@@ -348,7 +356,7 @@ namespace KSPCopilot.VabTrafficLight
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("Margem:", CopilotTheme.LabelStyle, GUILayout.Width(72f));
+            GUILayout.Label("Margem:", CopilotTheme.LabelStyle, OptW72);
             for (int i = 0; i < MarginPresets.Length; i++)
             {
                 double m = MarginPresets[i];

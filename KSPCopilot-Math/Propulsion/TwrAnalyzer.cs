@@ -16,8 +16,12 @@ namespace KSPCopilot.Math.Propulsion
         /// </summary>
         public static double ComputeGravityAtAltitude(double surfaceGravityMs2, double bodyRadiusMeters, double altitudeMeters)
         {
-            if (surfaceGravityMs2 <= 0.0) return 0.0;
-            if (bodyRadiusMeters <= 0.0 || altitudeMeters <= 0.0) return surfaceGravityMs2;
+            if (double.IsNaN(surfaceGravityMs2) || double.IsInfinity(surfaceGravityMs2) || surfaceGravityMs2 <= 0.0) return 0.0;
+            if (double.IsNaN(bodyRadiusMeters) || double.IsInfinity(bodyRadiusMeters) || bodyRadiusMeters <= 0.0 ||
+                double.IsNaN(altitudeMeters) || double.IsInfinity(altitudeMeters) || altitudeMeters <= 0.0)
+            {
+                return surfaceGravityMs2;
+            }
 
             double ratio = bodyRadiusMeters / (bodyRadiusMeters + altitudeMeters);
             return surfaceGravityMs2 * ratio * ratio;
@@ -28,7 +32,10 @@ namespace KSPCopilot.Math.Propulsion
         /// </summary>
         public static double ComputeTwr(double thrustKN, double massTon, double gravityMs2)
         {
-            if (massTon <= 0.0 || gravityMs2 <= 0.0 || thrustKN <= 0.0)
+            if (double.IsNaN(thrustKN) || double.IsInfinity(thrustKN) ||
+                double.IsNaN(massTon) || double.IsInfinity(massTon) ||
+                double.IsNaN(gravityMs2) || double.IsInfinity(gravityMs2) ||
+                massTon <= 0.0 || gravityMs2 <= 0.0 || thrustKN <= 0.0)
             {
                 return 0.0;
             }
@@ -38,6 +45,7 @@ namespace KSPCopilot.Math.Propulsion
 
         public static TwrStatus ClassifyTwr(double twr, int activeEngineCount, TwrConfig config)
         {
+            if (double.IsNaN(twr) || double.IsInfinity(twr)) return TwrStatus.NoEngines;
             if (activeEngineCount <= 0) return TwrStatus.NoEngines;
             if (config == null) config = new TwrConfig();
 
@@ -76,14 +84,17 @@ namespace KSPCopilot.Math.Propulsion
         {
             if (config == null) config = new TwrConfig();
 
+            double safeMassTon = (double.IsNaN(totalMassTon) || double.IsInfinity(totalMassTon) || totalMassTon <= 0.0) ? 0.0 : totalMassTon;
+            double safeGravityMs2 = (double.IsNaN(gravityMs2) || double.IsInfinity(gravityMs2) || gravityMs2 <= 0.0) ? 0.0 : gravityMs2;
+
             var report = new VabTwrReport
             {
-                TotalMassTon = totalMassTon,
-                GravityMs2 = gravityMs2,
+                TotalMassTon = safeMassTon,
+                GravityMs2 = safeGravityMs2,
                 EffectiveTargetTwr = config.EffectiveTargetTwr
             };
 
-            if (allEngines == null || allEngines.Count == 0 || totalMassTon <= 0.0)
+            if (safeMassTon <= 0.0 || safeGravityMs2 <= 0.0 || allEngines == null || allEngines.Count == 0)
             {
                 report.Status = TwrStatus.NoEngines;
                 report.Headline = "SEM MOTORES";

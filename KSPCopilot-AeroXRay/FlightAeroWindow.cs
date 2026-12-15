@@ -43,6 +43,20 @@ namespace KSPCopilot.AeroXRay
         public FlightTelemetryService Telemetry { get; set; }
         public bool HighlightEnabled { get; set; }
 
+        // Cached GUILayoutOption arrays to avoid per-frame allocations
+        private static readonly GUILayoutOption[] OptW30 = { GUILayout.Width(30f) };
+        private static readonly GUILayoutOption[] OptW45 = { GUILayout.Width(45f) };
+        private static readonly GUILayoutOption[] OptW50 = { GUILayout.Width(50f) };
+        private static readonly GUILayoutOption[] OptW55 = { GUILayout.Width(55f) };
+        private static readonly GUILayoutOption[] OptW60 = { GUILayout.Width(60f) };
+        private static readonly GUILayoutOption[] OptW70 = { GUILayout.Width(70f) };
+        private static readonly GUILayoutOption[] OptW75 = { GUILayout.Width(75f) };
+        private static readonly GUILayoutOption[] OptW76 = { GUILayout.Width(76f) };
+        private static readonly GUILayoutOption[] OptW80 = { GUILayout.Width(80f) };
+        private static readonly GUILayoutOption[] OptW90 = { GUILayout.Width(90f) };
+        private static readonly GUILayoutOption[] OptW100 = { GUILayout.Width(100f) };
+        private static readonly GUILayoutOption[] OptW150 = { GUILayout.Width(150f) };
+
         public FlightAeroWindow(Action onToggleHighlight, Action onResetAscent)
             : base("flight_aero_xray", "Raio-X Aerodinâmico", 40f, 120f, 326f, 100f)
         {
@@ -148,17 +162,17 @@ namespace KSPCopilot.AeroXRay
                     GUILayout.Label("ARRASTO AO VIVO", CopilotTheme.SectionHeaderStyle);
 
                     GUILayout.BeginHorizontal();
-                    GUILayout.Label("Arrast. Total:", CopilotTheme.LabelStyle, GUILayout.Width(90));
-                    GUILayout.Label(_totalDragText, CopilotTheme.ValueLabelStyle, GUILayout.Width(80));
-                    GUILayout.Label("Press. Din.:", CopilotTheme.LabelStyle, GUILayout.Width(70));
-                    GUILayout.Label(_dynPressText, CopilotTheme.ValueLabelStyle, GUILayout.Width(80));
-                    GUILayout.Label("AoA:", CopilotTheme.LabelStyle, GUILayout.Width(30));
-                    GUILayout.Label(_aoaText, CopilotTheme.ValueLabelStyle, GUILayout.Width(50));
+                    GUILayout.Label("Arrast. Total:", CopilotTheme.LabelStyle, OptW90);
+                    GUILayout.Label(_totalDragText, CopilotTheme.ValueLabelStyle, OptW80);
+                    GUILayout.Label("Press. Din.:", CopilotTheme.LabelStyle, OptW70);
+                    GUILayout.Label(_dynPressText, CopilotTheme.ValueLabelStyle, OptW80);
+                    GUILayout.Label("AoA:", CopilotTheme.LabelStyle, OptW30);
+                    GUILayout.Label(_aoaText, CopilotTheme.ValueLabelStyle, OptW50);
                     GUILayout.EndHorizontal();
                 }
                 GUILayout.EndVertical();
 
-                GUILayout.BeginVertical(GUILayout.Width(100));
+                GUILayout.BeginVertical(OptW100);
                 {
                     string highlightLabel = HighlightEnabled ? "Highlight 3D [Alt+P]: ON" : "Highlight 3D [Alt+P]: OFF";
                     GUIStyle highlightStyle = HighlightEnabled ? CopilotTheme.AccentButtonStyle : CopilotTheme.ButtonStyle;
@@ -197,10 +211,10 @@ namespace KSPCopilot.AeroXRay
 
                     GUILayout.BeginHorizontal();
                     {
-                        GUILayout.Label(RankTags[i], badgeStyle, GUILayout.Width(30));
-                        GUILayout.Label(_topTitles[i], CopilotTheme.LabelStyle, GUILayout.Width(150));
-                        GUILayout.Label(_topDragTexts[i], CopilotTheme.ValueLabelStyle, GUILayout.Width(70));
-                        GUILayout.Label(_topShareTexts[i], CopilotTheme.MutedLabelStyle, GUILayout.Width(50));
+                        GUILayout.Label(RankTags[i], badgeStyle, OptW30);
+                        GUILayout.Label(_topTitles[i], CopilotTheme.LabelStyle, OptW150);
+                        GUILayout.Label(_topDragTexts[i], CopilotTheme.ValueLabelStyle, OptW70);
+                        GUILayout.Label(_topShareTexts[i], CopilotTheme.MutedLabelStyle, OptW50);
                     }
                     GUILayout.EndHorizontal();
                 }
@@ -215,19 +229,19 @@ namespace KSPCopilot.AeroXRay
                 GUILayout.Label("PERDAS DE ΔV (m/s)", CopilotTheme.SectionHeaderStyle);
 
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("Gravidade:", CopilotTheme.LabelStyle, GUILayout.Width(75));
-                GUILayout.Label(_gravLossText, CopilotTheme.ValueLabelStyle, GUILayout.Width(60));
-                GUILayout.Label("Arrasto:", CopilotTheme.LabelStyle, GUILayout.Width(55));
-                GUILayout.Label(_dragLossText, CopilotTheme.ValueLabelStyle, GUILayout.Width(60));
-                GUILayout.Label("Direção:", CopilotTheme.LabelStyle, GUILayout.Width(50));
-                GUILayout.Label(_steerLossText, CopilotTheme.ValueLabelStyle, GUILayout.Width(60));
+                GUILayout.Label("Gravidade:", CopilotTheme.LabelStyle, OptW75);
+                GUILayout.Label(_gravLossText, CopilotTheme.ValueLabelStyle, OptW60);
+                GUILayout.Label("Arrasto:", CopilotTheme.LabelStyle, OptW55);
+                GUILayout.Label(_dragLossText, CopilotTheme.ValueLabelStyle, OptW60);
+                GUILayout.Label("Direção:", CopilotTheme.LabelStyle, OptW50);
+                GUILayout.Label(_steerLossText, CopilotTheme.ValueLabelStyle, OptW60);
                 GUILayout.EndHorizontal();
 
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("Total:", CopilotTheme.LabelStyle, GUILayout.Width(45));
-                GUILayout.Label(_totalLossText, CopilotTheme.BigMetricStyle, GUILayout.Width(100));
-                GUILayout.Label("Q máx:", CopilotTheme.LabelStyle, GUILayout.Width(45));
-                GUILayout.Label(_peakQText, CopilotTheme.ValueLabelStyle, GUILayout.Width(90));
+                GUILayout.Label("Total:", CopilotTheme.LabelStyle, OptW45);
+                GUILayout.Label(_totalLossText, CopilotTheme.BigMetricStyle, OptW100);
+                GUILayout.Label("Q máx:", CopilotTheme.LabelStyle, OptW45);
+                GUILayout.Label(_peakQText, CopilotTheme.ValueLabelStyle, OptW90);
                 GUILayout.EndHorizontal();
             }
             GUILayout.EndVertical();
@@ -246,7 +260,7 @@ namespace KSPCopilot.AeroXRay
                 GUILayout.Space(4);
 
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("Maior vilão:", CopilotTheme.MutedLabelStyle, GUILayout.Width(76));
+                GUILayout.Label("Maior vilão:", CopilotTheme.MutedLabelStyle, OptW76);
                 GUILayout.Label(card.TopCumulativePartTitle, CopilotTheme.ValueLabelStyle);
                 GUILayout.EndHorizontal();
 

@@ -48,18 +48,22 @@ namespace KSPCopilot.Math.Aerodynamics
             double dynamicPressureKpa,
             bool isBurning)
         {
-            if (_frozen || dtSec <= 0.0)
+            if (_frozen || double.IsNaN(dtSec) || double.IsInfinity(dtSec) || dtSec <= 0.0)
                 return;
 
             // Atualiza tempo decorrido
             _state.ElapsedAscentSec += dtSec;
 
             // Atualiza pico de pressão dinâmica
-            if (dynamicPressureKpa > _state.PeakDynamicPressureKpa)
-                _state.PeakDynamicPressureKpa = dynamicPressureKpa;
+            if (!double.IsNaN(dynamicPressureKpa) && !double.IsInfinity(dynamicPressureKpa))
+            {
+                if (dynamicPressureKpa > _state.PeakDynamicPressureKpa)
+                    _state.PeakDynamicPressureKpa = dynamicPressureKpa;
+            }
 
             // Perda por arrasto ocorre mesmo em coasting na atmosfera: (D_kN / m_ton) * dt
-            if (vesselMassTon > 0.0 && totalDragKN > 0.0)
+            if (!double.IsNaN(vesselMassTon) && !double.IsInfinity(vesselMassTon) && vesselMassTon > 0.0 &&
+                !double.IsNaN(totalDragKN) && !double.IsInfinity(totalDragKN) && totalDragKN > 0.0)
             {
                 _state.DragLossMs += (totalDragKN / vesselMassTon) * dtSec;
             }
@@ -68,20 +72,28 @@ namespace KSPCopilot.Math.Aerodynamics
                 return;
 
             // Perda por gravidade: max(0, g * sin(pitch)) * dt
-            double pitchRad = velocityPitchDeg * (System.Math.PI / 180.0);
-            double sinPitch = System.Math.Sin(pitchRad);
-            if (sinPitch > 0.0 && gravityMs2 > 0.0)
+            if (!double.IsNaN(gravityMs2) && !double.IsInfinity(gravityMs2) && gravityMs2 > 0.0 &&
+                !double.IsNaN(velocityPitchDeg) && !double.IsInfinity(velocityPitchDeg))
             {
-                _state.GravityLossMs += gravityMs2 * sinPitch * dtSec;
+                double pitchRad = velocityPitchDeg * (System.Math.PI / 180.0);
+                double sinPitch = System.Math.Sin(pitchRad);
+                if (sinPitch > 0.0)
+                {
+                    _state.GravityLossMs += gravityMs2 * sinPitch * dtSec;
+                }
             }
 
             // Perda por steering: thrustAccel * (1 - cos(clamp(aoa, 0, 90))) * dt
-            double clampedAoa = aoaDeg < 0.0 ? -aoaDeg : aoaDeg;
-            if (clampedAoa > 90.0) clampedAoa = 90.0;
-            if (thrustAccelMs2 > 0.0 && clampedAoa > 0.0)
+            if (!double.IsNaN(thrustAccelMs2) && !double.IsInfinity(thrustAccelMs2) && thrustAccelMs2 > 0.0 &&
+                !double.IsNaN(aoaDeg) && !double.IsInfinity(aoaDeg))
             {
-                double aoaRad = clampedAoa * (System.Math.PI / 180.0);
-                _state.SteeringLossMs += thrustAccelMs2 * (1.0 - System.Math.Cos(aoaRad)) * dtSec;
+                double clampedAoa = aoaDeg < 0.0 ? -aoaDeg : aoaDeg;
+                if (clampedAoa > 90.0) clampedAoa = 90.0;
+                if (clampedAoa > 0.0)
+                {
+                    double aoaRad = clampedAoa * (System.Math.PI / 180.0);
+                    _state.SteeringLossMs += thrustAccelMs2 * (1.0 - System.Math.Cos(aoaRad)) * dtSec;
+                }
             }
         }
 

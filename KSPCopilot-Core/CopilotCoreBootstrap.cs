@@ -152,6 +152,7 @@ namespace KSPCopilot.Core
         private sealed class CopilotHubWindow : CopilotWindowBase
         {
             private int _lastShownCount = -1;
+            private static readonly GUILayoutOption[] OptBtn48x28 = { GUILayout.Width(48f), GUILayout.Height(28f) };
 
             public CopilotHubWindow()
                 : base("copilot_hub", "KSP Copilot  v" + ModVersion, 260f, 80f, 270f, 90f)
@@ -193,7 +194,7 @@ namespace KSPCopilot.Core
                     GUILayout.EndVertical();
 
                     GUIStyle btnStyle = mod.IsVisible ? CopilotTheme.SelectedButtonStyle : CopilotTheme.ButtonStyle;
-                    if (GUILayout.Button(mod.IsVisible ? "ON" : "OFF", btnStyle, GUILayout.Width(48f), GUILayout.Height(28f)))
+                    if (GUILayout.Button(mod.IsVisible ? "ON" : "OFF", btnStyle, OptBtn48x28))
                     {
                         mod.IsVisible = !mod.IsVisible;
                     }
