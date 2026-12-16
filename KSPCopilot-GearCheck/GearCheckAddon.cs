@@ -10,11 +10,10 @@ using UnityEngine;
 namespace KSPCopilot.GearCheck
 {
     [KSPAddon(KSPAddon.Startup.EditorAny, false)]
-    public sealed class GearCheckAddon : MonoBehaviour, ICopilotModule
+    public sealed class GearCheckAddon : MonoBehaviour, IEditorTabModule
     {
         private const string ModuleId = "gear_check";
         private const string PrefVisible = "gear_check_visible";
-        private const string PrefBody = "gear_check_body";
 
         private readonly Dictionary<int, Part> _partsByKey = new Dictionary<int, Part>(64);
         private readonly List<GearPartScanner.WheelControlCache> _wheelControlCache = new List<GearPartScanner.WheelControlCache>(16);
@@ -35,9 +34,16 @@ namespace KSPCopilot.GearCheck
         public string Id { get { return ModuleId; } }
         public string DisplayName
         {
-            get { return EditorDriver.editorFacility == EditorFacility.SPH ? "Trem de Pouso (SPH)" : "Pernas de Pouso (VAB)"; }
+            get { return EditorDriver.editorFacility == EditorFacility.SPH ? "Trem & Pista (SPH)" : "Pouso & Estabilidade (VAB)"; }
         }
         public CopilotScene SupportedScenes { get { return CopilotScene.Editor; } }
+
+        public string TabLabel
+        {
+            get { return EditorDriver.editorFacility == EditorFacility.SPH ? "Trem & Pista" : "Pouso"; }
+        }
+
+        public int TabOrder { get { return 2; } }
 
         public bool IsVisible
         {
@@ -65,17 +71,41 @@ namespace KSPCopilot.GearCheck
             get { return _cachedStatusBadge; }
         }
 
+        public void DrawTabContents()
+        {
+            if (_window != null) _window.DrawEmbeddedContents();
+        }
+
+        public void OnSelectedBodyChanged(CelestialBody body)
+        {
+            _selectedBody = body;
+            MarkDirty();
+        }
+
+        public void OnTabActivated()
+        {
+            MarkDirty();
+        }
+
+        public void OnEditorWindowClosed()
+        {
+            if (_highlightEnabled)
+            {
+                _highlightEnabled = false;
+                if (_window != null) _window.HighlightEnabled = false;
+                PartHighlightService.ClearAll();
+            }
+        }
+
         private void Start()
         {
-            _selectedBody = ResolveBody(CopilotSettings.Instance.GetString(PrefBody, "Kerbin"));
+            _selectedBody = CopilotEditorContext.SelectedBody;
             _window = new GearCheckWindow(
                 ApplySuggestedFixes,
-                ToggleHighlight,
-                name => SelectBodyByName(name, save: true),
-                CycleBody)
+                ToggleHighlight)
             {
                 IsVisible = false,
-                SelectedBody = _selectedBody
+                HighlightEnabled = false
             };
 
             CopilotRegistry.Register(this);
@@ -99,8 +129,8 @@ namespace KSPCopilot.GearCheck
                 if (_window != null) _window.SetFeedback(null);
             }
 
-            bool isVisible = IsVisible;
-            if (isVisible && Time.unscaledTime >= _nextChecksumTime)
+            bool panelOpen = CopilotEditorContext.IsEditorPanelOpen;
+            if (panelOpen && Time.unscaledTime >= _nextChecksumTime)
             {
                 _nextChecksumTime = Time.unscaledTime + 0.4f;
                 float checksum = GearPartScanner.ComputeControlsChecksum(_wheelControlCache);
@@ -111,18 +141,12 @@ namespace KSPCopilot.GearCheck
                 }
             }
 
-            bool shouldRun = isVisible || _highlightEnabled || CopilotCoreBootstrap.IsHubVisible;
-            if (_dirty && shouldRun && Time.unscaledTime >= _nextAllowedInspectTime)
+            if (_dirty && (panelOpen || _highlightEnabled) && Time.unscaledTime >= _nextAllowedInspectTime)
             {
                 _dirty = false;
                 _nextAllowedInspectTime = Time.unscaledTime + 0.15f;
                 RunInspection();
             }
-        }
-
-        private void OnGUI()
-        {
-            if (_window != null) _window.Draw();
         }
 
         private void HookEvents()
@@ -156,8 +180,8 @@ namespace KSPCopilot.GearCheck
             _partsByKey.Clear();
 
             bool isSph = EditorDriver.editorFacility == EditorFacility.SPH;
-            CelestialBody body = _selectedBody ?? FlightGlobals.GetHomeBody();
-            double gravityMs2 = body != null ? body.GeeASL * 9.80665 : 9.80665;
+            _selectedBody = CopilotEditorContext.SelectedBody ?? FlightGlobals.GetHomeBody();
+            double gravityMs2 = _selectedBody != null ? _selectedBody.GeeASL * 9.80665 : 9.80665;
 
             GearInspectionInput input = GearPartScanner.ScanShip(ship, isSph, gravityMs2, _partsByKey, _wheelControlCache);
             _report = GearAnalyzer.Analyze(input);
@@ -166,8 +190,10 @@ namespace KSPCopilot.GearCheck
 
             if (_window != null)
             {
-                _window.SetState(_report, body, _highlightEnabled);
+                _window.SetState(_report, _selectedBody, _highlightEnabled);
             }
+
+            CopilotEditorContext.RequestLayoutRefresh();
 
             ApplyHighlightIfNeeded();
         }
@@ -222,47 +248,12 @@ namespace KSPCopilot.GearCheck
             PartHighlightService.HighlightRankedParts(_rankedHighlightParts);
         }
 
-        private CelestialBody ResolveBody(string name)
-        {
-            if (FlightGlobals.Bodies == null || FlightGlobals.Bodies.Count == 0) return null;
-            if (string.IsNullOrEmpty(name)) name = "Kerbin";
-
-            for (int i = 0; i < FlightGlobals.Bodies.Count; i++)
-            {
-                if (string.Equals(FlightGlobals.Bodies[i].bodyName, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    return FlightGlobals.Bodies[i];
-                }
-            }
-            return FlightGlobals.GetHomeBody() ?? FlightGlobals.Bodies[0];
-        }
-
-        private void SelectBodyByName(string name, bool save)
-        {
-            _selectedBody = ResolveBody(name);
-            if (_window != null) _window.SelectedBody = _selectedBody;
-            if (save && _selectedBody != null)
-            {
-                CopilotSettings.Instance.SetString(PrefBody, _selectedBody.bodyName, saveImmediately: true);
-            }
-            MarkDirty();
-        }
-
-        private void CycleBody(int delta)
-        {
-            if (FlightGlobals.Bodies == null || FlightGlobals.Bodies.Count == 0) return;
-            CelestialBody current = _selectedBody ?? FlightGlobals.GetHomeBody();
-            int idx = FlightGlobals.Bodies.IndexOf(current);
-            if (idx < 0) idx = 0;
-            int next = (idx + delta + FlightGlobals.Bodies.Count) % FlightGlobals.Bodies.Count;
-            SelectBodyByName(FlightGlobals.Bodies[next].bodyName, true);
-        }
-
         private void SetFeedback(string msg)
         {
             _lastFeedback = msg;
             _lastFeedbackTime = Time.unscaledTime;
             if (_window != null) _window.SetFeedback(msg);
+            CopilotEditorContext.RequestLayoutRefresh();
         }
     }
 }

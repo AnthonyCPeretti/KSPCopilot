@@ -14,6 +14,7 @@ namespace KSPCopilot.Core.UI
         private bool _hasLock;
         private bool _isDragging;
         private bool _isVisible;
+        private bool _isMinimized;
         private bool _layoutDirty = true;
         private float _lastKnownHeight;
         private Vector2 _lastSavedPos;
@@ -32,8 +33,30 @@ namespace KSPCopilot.Core.UI
                 }
             }
         }
+
+        public bool IsMinimized
+        {
+            get { return _isMinimized; }
+            set
+            {
+                if (_isMinimized != value)
+                {
+                    _isMinimized = value;
+                    _layoutDirty = true;
+                }
+            }
+        }
+
         public string Title { get; protected set; }
         protected virtual bool UseAnchoredPosition { get { return false; } }
+        protected virtual bool ShowMinimizeButton { get { return true; } }
+        protected virtual bool ShowCloseButton { get { return true; } }
+
+        protected virtual void OnCloseRequested()
+        {
+            IsVisible = false;
+            Cleanup();
+        }
 
         protected void InvalidateLayout()
         {
@@ -44,6 +67,7 @@ namespace KSPCopilot.Core.UI
         public static bool IsHudHidden { get; set; }
 
         private readonly GUILayoutOption[] _windowWidthOpt;
+        private readonly GUILayoutOption[] _minimizedWidthOpt;
 
         protected CopilotWindowBase(string settingsKey, string title, float defaultX, float defaultY, float width, float height)
         {
@@ -53,6 +77,7 @@ namespace KSPCopilot.Core.UI
             Title = title;
             _lastKnownHeight = height > 40f ? height : 100f;
             _windowWidthOpt = new[] { GUILayout.Width(width) };
+            _minimizedWidthOpt = new[] { GUILayout.Width(width), GUILayout.Height(26f) };
 
             Vector2 pos = CopilotSettings.Instance.GetWindowPosition(settingsKey, new Vector2(defaultX, defaultY));
             WindowRect = new Rect(pos.x, pos.y, width, height);
@@ -102,7 +127,7 @@ namespace KSPCopilot.Core.UI
             // Recalcula altura apenas quando o conteudo muda (evita relayout IMGUI em todos os frames)
             if (evt.type == EventType.Layout && !_isDragging && _layoutDirty)
             {
-                WindowRect.height = 0f;
+                WindowRect.height = _isMinimized ? 26f : 0f;
                 _layoutDirty = false;
             }
 
@@ -112,7 +137,7 @@ namespace KSPCopilot.Core.UI
                 DrawInternal,
                 Title,
                 CopilotTheme.WindowStyle,
-                _windowWidthOpt);
+                _isMinimized ? _minimizedWidthOpt : _windowWidthOpt);
 
             if (WindowRect.height > 20f)
             {
@@ -152,10 +177,37 @@ namespace KSPCopilot.Core.UI
 
         private void DrawInternal(int id)
         {
-            DrawContents();
+            float rightX = WindowRect.width - 4f;
+            if (ShowCloseButton)
+            {
+                rightX -= 20f;
+                if (GUI.Button(new Rect(rightX, 3f, 20f, 18f), "×", CopilotTheme.ButtonStyle))
+                {
+                    OnCloseRequested();
+                    return;
+                }
+                rightX -= 3f;
+            }
+
+            if (ShowMinimizeButton)
+            {
+                rightX -= 20f;
+                if (GUI.Button(new Rect(rightX, 3f, 20f, 18f), _isMinimized ? "+" : "–", CopilotTheme.ButtonStyle))
+                {
+                    IsMinimized = !IsMinimized;
+                }
+                rightX -= 4f;
+            }
+
+            if (!_isMinimized)
+            {
+                DrawContents();
+            }
+
             if (!UseAnchoredPosition)
             {
-                GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
+                float dragW = rightX > 40f ? rightX : WindowRect.width;
+                GUI.DragWindow(new Rect(0f, 0f, dragW, 24f));
             }
         }
 
@@ -163,7 +215,7 @@ namespace KSPCopilot.Core.UI
 
         private void ClampToScreen()
         {
-            float effectiveHeight = Mathf.Max(WindowRect.height, _lastKnownHeight);
+            float effectiveHeight = _isMinimized ? 26f : Mathf.Max(WindowRect.height, _lastKnownHeight);
             float maxX = Mathf.Max(0f, Screen.width - WindowRect.width);
             float maxY = Mathf.Max(0f, Screen.height - effectiveHeight);
             WindowRect.x = Mathf.Clamp(WindowRect.x, 0f, maxX);
@@ -172,7 +224,7 @@ namespace KSPCopilot.Core.UI
 
         private Rect GetLockRect()
         {
-            float effectiveHeight = Mathf.Max(WindowRect.height, _lastKnownHeight);
+            float effectiveHeight = _isMinimized ? 26f : Mathf.Max(WindowRect.height, _lastKnownHeight);
             return new Rect(WindowRect.x - 4f, WindowRect.y - 4f, WindowRect.width + 8f, effectiveHeight + 8f);
         }
 

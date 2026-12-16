@@ -77,7 +77,7 @@ namespace KSPCopilot.AeroXRay
 
         private void Start()
         {
-            _window = new FlightAeroWindow(ToggleHighlight, ResetAscent)
+            _window = new FlightAeroWindow(ToggleHighlight, ResetAscent, () => { IsVisible = false; })
             {
                 IsVisible = false
             };
@@ -178,11 +178,21 @@ namespace KSPCopilot.AeroXRay
 
         private void RefreshFlightHighlights(FlightTelemetryService tel)
         {
+            // If drag is insignificant, clear highlights and return
+            if (tel.TotalDragKN < 0.5 || tel.DynamicPressureKpa < 0.1)
+            {
+                PartHighlightService.ClearAll();
+                return;
+            }
+
             _highlightBuffer.Clear();
             int count = tel.TopDragCount;
             for (int i = 0; i < count && i < 3; i++)
             {
                 TopDragEntry entry = tel.GetTopDrag(i);
+                // Only highlight parts with drag >= 0.1 kN
+                if (entry.DragKN < 0.1) continue;
+
                 Part p = tel.TryGetPartByKey(entry.PartKey);
                 if (p != null)
                 {

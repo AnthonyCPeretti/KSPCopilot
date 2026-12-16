@@ -9,14 +9,9 @@ namespace KSPCopilot.GearCheck
     {
         private readonly Action _onApplyFixes;
         private readonly Action _onToggleHighlight;
-        private readonly Action<string> _onSelectBody;
-        private readonly Action<int> _onCycleBody;
-
-        private static readonly string[] QuickBodyNames = { "Kerbin", "Mun", "Minmus", "Duna", "Eve" };
 
         // Strings cacheadas por evento (zero alocacao em OnGUI)
         private string _layoutLineText = string.Empty;
-        private string _bodyInfoText = "Kerbin";
         private string _totalLoadText = string.Empty;
         private string _mainLoadText = string.Empty;
         private string _runwayPitchText = string.Empty;
@@ -24,19 +19,21 @@ namespace KSPCopilot.GearCheck
         private string _tipOverText = string.Empty;
 
         internal GearInspectionReport Report { get; private set; }
-        internal CelestialBody SelectedBody { get; set; }
         internal bool HighlightEnabled { get; set; }
         internal string LastActionFeedback { get; private set; }
 
         // Cached GUILayoutOption arrays to avoid per-frame allocations
         private static readonly GUILayoutOption[] OptW60 = { GUILayout.Width(60f) };
-        private static readonly GUILayoutOption[] OptW28 = { GUILayout.Width(28f) };
         private static readonly GUILayoutOption[] OptW160 = { GUILayout.Width(160f) };
+
+        public void DrawEmbeddedContents()
+        {
+            DrawContents();
+        }
 
         internal void SetState(GearInspectionReport report, CelestialBody body, bool highlightEnabled)
         {
             Report = report;
-            SelectedBody = body;
             HighlightEnabled = highlightEnabled;
             RebuildCachedStrings();
             InvalidateLayout();
@@ -51,10 +48,6 @@ namespace KSPCopilot.GearCheck
 
         private void RebuildCachedStrings()
         {
-            _bodyInfoText = SelectedBody != null
-                ? string.Format("{0}  ({1:F2}g)", SelectedBody.bodyName, SelectedBody.GeeASL)
-                : "Kerbin";
-
             GearInspectionReport report = Report;
             if (report == null) return;
 
@@ -76,15 +69,11 @@ namespace KSPCopilot.GearCheck
 
         public GearCheckWindow(
             Action onApplyFixes,
-            Action onToggleHighlight,
-            Action<string> onSelectBody,
-            Action<int> onCycleBody)
+            Action onToggleHighlight)
             : base("gear_check", "Trem de Pouso — Editor", 300f, 80f, 340f, 120f)
         {
             _onApplyFixes = onApplyFixes;
             _onToggleHighlight = onToggleHighlight;
-            _onSelectBody = onSelectBody;
-            _onCycleBody = onCycleBody;
             HighlightEnabled = false;
         }
 
@@ -129,54 +118,14 @@ namespace KSPCopilot.GearCheck
             }
             GUILayout.EndVertical();
 
-            // 2) Celestial body selector row (inside a compact card)
-            string activeBodyName = SelectedBody != null ? SelectedBody.bodyName : "Kerbin";
-            GUILayout.BeginVertical(CopilotTheme.CardStyle);
-            {
-                // Quick buttons
-                GUILayout.BeginHorizontal();
-                {
-                    for (int i = 0; i < QuickBodyNames.Length; i++)
-                    {
-                        string bName = QuickBodyNames[i];
-                        bool selected = string.Equals(activeBodyName, bName, StringComparison.OrdinalIgnoreCase);
-                        if (GUILayout.Button(bName, selected ? CopilotTheme.SelectedButtonStyle : CopilotTheme.ButtonStyle))
-                        {
-                            _onSelectBody(bName);
-                        }
-                    }
-                }
-                GUILayout.EndHorizontal();
-
-                // Second row: < button, label, > button
-                GUILayout.BeginHorizontal();
-                {
-                    if (GUILayout.Button("<", CopilotTheme.ButtonStyle, OptW28))
-                    {
-                        _onCycleBody(-1);
-                    }
-
-                    GUILayout.Label(_bodyInfoText, CopilotTheme.LabelStyle);
-
-                    GUILayout.FlexibleSpace();
-
-                    if (GUILayout.Button(">", CopilotTheme.ButtonStyle, OptW28))
-                    {
-                        _onCycleBody(1);
-                    }
-                }
-                GUILayout.EndHorizontal();
-            }
-            GUILayout.EndVertical();
-
-            // 3) If no units, show message and return
+            // 2) If no units, show message and return
             if (report.UnitCount == 0)
             {
                 GUILayout.Label("Adicione trens de pouso ou pernas para validar.", CopilotTheme.MutedLabelStyle);
                 return;
             }
 
-            // 4) Compact metrics card
+            // 3) Compact metrics card
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
             {
                 // Line 1: Total load + Main group load
@@ -218,7 +167,7 @@ namespace KSPCopilot.GearCheck
             }
             GUILayout.EndVertical();
 
-            // 5) Checks list card
+            // 4) Checks list card
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
             {
                 GUILayout.Label("Validacoes", CopilotTheme.SectionHeaderStyle);
@@ -268,7 +217,7 @@ namespace KSPCopilot.GearCheck
             }
             GUILayout.EndVertical();
 
-            // 6) Action row
+            // 5) Action row
             GUILayout.BeginHorizontal();
             {
                 if (report.SuggestedFixes.Count > 0)
@@ -292,7 +241,7 @@ namespace KSPCopilot.GearCheck
             }
             GUILayout.EndHorizontal();
 
-            // 7) Last action feedback
+            // 6) Last action feedback
             if (!string.IsNullOrEmpty(LastActionFeedback))
             {
                 GUILayout.Label(LastActionFeedback, CopilotTheme.MutedLabelStyle);

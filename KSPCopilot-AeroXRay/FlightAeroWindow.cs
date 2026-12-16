@@ -13,6 +13,7 @@ namespace KSPCopilot.AeroXRay
 
         private readonly Action _onToggleHighlight;
         private readonly Action _onResetAscent;
+        private readonly Action _onClose;
 
         // Strings cacheadas atualizadas a 5 Hz (0.20s) em vez de 120-240x/s no OnGUI
         private float _nextTextRefreshTime;
@@ -40,6 +41,10 @@ namespace KSPCopilot.AeroXRay
         private string _cardSteerText = string.Empty;
         private string _cardTotalText = string.Empty;
 
+        // Insignificant drag / clean aero UX
+        private bool _isDragInsignificant;
+        private bool _isAeroClean;
+
         public FlightTelemetryService Telemetry { get; set; }
         public bool HighlightEnabled { get; set; }
 
@@ -57,11 +62,18 @@ namespace KSPCopilot.AeroXRay
         private static readonly GUILayoutOption[] OptW100 = { GUILayout.Width(100f) };
         private static readonly GUILayoutOption[] OptW150 = { GUILayout.Width(150f) };
 
-        public FlightAeroWindow(Action onToggleHighlight, Action onResetAscent)
+        public FlightAeroWindow(Action onToggleHighlight, Action onResetAscent, Action onClose = null)
             : base("flight_aero_xray", "Raio-X Aerodinâmico", 40f, 120f, 326f, 100f)
         {
             _onToggleHighlight = onToggleHighlight;
             _onResetAscent = onResetAscent;
+            _onClose = onClose;
+        }
+
+        protected override void OnCloseRequested()
+        {
+            if (_onClose != null) _onClose();
+            else base.OnCloseRequested();
         }
 
         protected override void DrawContents()
@@ -121,26 +133,51 @@ namespace KSPCopilot.AeroXRay
             _dynPressText = string.Format("{0:F2} kPa", Telemetry.DynamicPressureKpa);
             _aoaText = string.Format("{0:F1}°", Telemetry.AoaDeg);
 
+            // Insignificant drag filter & clean aerodynamics classification
+            bool insignificant = Telemetry.TotalDragKN < 0.5 || Telemetry.DynamicPressureKpa < 0.1;
+            bool wasInsignificant = _isDragInsignificant;
+            bool wasClean = _isAeroClean;
             bool topPresenceChanged = false;
-            for (int i = 0; i < 3; i++)
-            {
-                TopDragEntry entry = Telemetry.GetTopDrag(i);
-                bool hasData = entry != null && entry.DragKN > 0.001;
-                if (hasData != _topHasData[i])
-                {
-                    _topHasData[i] = hasData;
-                    topPresenceChanged = true;
-                }
 
-                if (hasData)
+            if (insignificant)
+            {
+                _isDragInsignificant = true;
+                _isAeroClean = false;
+                for (int i = 0; i < 3; i++)
                 {
-                    _topTitles[i] = entry.PartTitle;
-                    _topDragTexts[i] = string.Format("{0:F2} kN", entry.DragKN);
-                    _topShareTexts[i] = string.Format("({0:F1}%)", entry.SharePercent);
+                    if (_topHasData[i])
+                    {
+                        _topHasData[i] = false;
+                        topPresenceChanged = true;
+                    }
                 }
             }
+            else
+            {
+                _isDragInsignificant = false;
+                for (int i = 0; i < 3; i++)
+                {
+                    TopDragEntry entry = Telemetry.GetTopDrag(i);
+                    bool hasData = entry != null && entry.DragKN >= 0.1;
+                    if (hasData != _topHasData[i])
+                    {
+                        _topHasData[i] = hasData;
+                        topPresenceChanged = true;
+                    }
 
-            if (topPresenceChanged)
+                    if (hasData)
+                    {
+                        _topTitles[i] = entry.PartTitle;
+                        _topDragTexts[i] = string.Format("{0:F2} kN", entry.DragKN);
+                        _topShareTexts[i] = string.Format("({0:F1}%)", entry.SharePercent);
+                    }
+                }
+
+                TopDragEntry topEntry = Telemetry.GetTopDrag(0);
+                _isAeroClean = _topHasData[0] && topEntry != null && topEntry.SharePercent < 12.0 && topEntry.DragKN < 2.0;
+            }
+
+            if (topPresenceChanged || _isDragInsignificant != wasInsignificant || _isAeroClean != wasClean)
             {
                 InvalidateLayout();
             }
@@ -197,26 +234,39 @@ namespace KSPCopilot.AeroXRay
             {
                 GUILayout.Label("TOP 3 VILÕES DE ARRASTO", CopilotTheme.SectionHeaderStyle);
 
-                for (int i = 0; i < 3; i++)
+                if (_isDragInsignificant)
                 {
-                    if (!_topHasData[i])
+                    GUILayout.Label("Arrasto insignificante (alta atmosfera / vácuo)", CopilotTheme.MutedLabelStyle);
+                }
+                else
+                {
+                    if (_isAeroClean)
                     {
-                        GUILayout.Label(EmptyRankLabels[i], CopilotTheme.MutedLabelStyle);
-                        continue;
+                        GUILayout.Label("Aerodinâmica limpa — arrasto bem distribuído", CopilotTheme.MutedLabelStyle);
                     }
 
-                    GUIStyle badgeStyle = i == 0 ? CopilotTheme.BadgeRedStyle
-                        : i == 1 ? CopilotTheme.BadgeYellowStyle
-                        : CopilotTheme.BadgeGrayStyle;
-
-                    GUILayout.BeginHorizontal();
+                    for (int i = 0; i < 3; i++)
                     {
-                        GUILayout.Label(RankTags[i], badgeStyle, OptW30);
-                        GUILayout.Label(_topTitles[i], CopilotTheme.LabelStyle, OptW150);
-                        GUILayout.Label(_topDragTexts[i], CopilotTheme.ValueLabelStyle, OptW70);
-                        GUILayout.Label(_topShareTexts[i], CopilotTheme.MutedLabelStyle, OptW50);
+                        if (!_topHasData[i])
+                        {
+                            GUILayout.Label(EmptyRankLabels[i], CopilotTheme.MutedLabelStyle);
+                            continue;
+                        }
+
+                        GUIStyle badgeStyle = _isAeroClean ? CopilotTheme.BadgeGrayStyle
+                            : (i == 0 ? CopilotTheme.BadgeRedStyle
+                                : i == 1 ? CopilotTheme.BadgeYellowStyle
+                                : CopilotTheme.BadgeGrayStyle);
+
+                        GUILayout.BeginHorizontal();
+                        {
+                            GUILayout.Label(RankTags[i], badgeStyle, OptW30);
+                            GUILayout.Label(_topTitles[i], CopilotTheme.LabelStyle, OptW150);
+                            GUILayout.Label(_topDragTexts[i], CopilotTheme.ValueLabelStyle, OptW70);
+                            GUILayout.Label(_topShareTexts[i], CopilotTheme.MutedLabelStyle, OptW50);
+                        }
+                        GUILayout.EndHorizontal();
                     }
-                    GUILayout.EndHorizontal();
                 }
             }
             GUILayout.EndVertical();

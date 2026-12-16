@@ -15,11 +15,10 @@ namespace KSPCopilot.VabTrafficLight
     /// Roda exclusivamente em EditorAny, orientado a eventos (zero varredura pesada por frame).
     /// </summary>
     [KSPAddon(KSPAddon.Startup.EditorAny, false)]
-    public sealed class VabTrafficLightAddon : MonoBehaviour, ICopilotModule
+    public sealed class VabTrafficLightAddon : MonoBehaviour, IEditorTabModule
     {
         private const string ModuleId = "vab_traffic_light";
         private const string PrefVisible = "vab_tl_visible";
-        private const string PrefBody = "vab_tl_body";
         private const string PrefAltPreset = "vab_tl_alt_preset";
         private const string PrefTargetTwr = "vab_tl_target_twr";
         private const string PrefSafetyMargin = "vab_tl_safety_margin";
@@ -66,18 +65,40 @@ namespace KSPCopilot.VabTrafficLight
             get { return _cachedStatusBadge; }
         }
 
+        // IEditorTabModule implementation
+        public string TabLabel { get { return "TWR"; } }
+        public int TabOrder { get { return 0; } }
+
+        public void DrawTabContents()
+        {
+            if (_window != null) _window.DrawEmbeddedContents();
+        }
+
+        public void OnSelectedBodyChanged(CelestialBody body)
+        {
+            _selectedBody = body;
+            MarkDirty();
+        }
+
+        public void OnTabActivated()
+        {
+            MarkDirty();
+        }
+
+        public void OnEditorWindowClosed()
+        {
+        }
+
         private void Start()
         {
             LoadPreferences();
             _config.Mode = EditorDriver.editorFacility == EditorFacility.SPH
                 ? VehicleMode.Aircraft
                 : VehicleMode.Rocket;
-            SelectBodyByName(CopilotSettings.Instance.GetString(PrefBody, "Kerbin"), save: false);
+            _selectedBody = CopilotEditorContext.SelectedBody;
 
             _window = new VabTrafficLightWindow(
                 onApplySuggestion: ApplySuggestedThrustLimiter,
-                onSelectBody: name => SelectBodyByName(name, save: true),
-                onCycleBody: CycleBody,
                 onSelectAltitudePreset: SelectAltitudePreset,
                 onTargetTwrChanged: SetTargetTwr,
                 onSafetyMarginChanged: SetSafetyMargin,
@@ -106,10 +127,10 @@ namespace KSPCopilot.VabTrafficLight
                 _window.SetFeedback(string.Empty);
             }
 
-            bool isVisible = _window != null && _window.IsVisible;
+            bool panelOpen = CopilotEditorContext.IsEditorPanelOpen;
 
             // Detecta arraste manual do slider Thrust Limiter no PAW (que as vezes nao dispara onEditorShipModified)
-            if (isVisible && !_dirty && Time.unscaledTime >= _nextSliderPollTime)
+            if (panelOpen && !_dirty && Time.unscaledTime >= _nextSliderPollTime)
             {
                 _nextSliderPollTime = Time.unscaledTime + 0.35f;
                 float checksum = ComputeCurrentLimiterChecksum();
@@ -120,19 +141,11 @@ namespace KSPCopilot.VabTrafficLight
             }
 
             // Nao varre a nave em segundo plano se o painel e o Hub estiverem fechados
-            if (_dirty && (isVisible || CopilotCoreBootstrap.IsHubVisible) && Time.unscaledTime >= _nextAllowedRecalcTime)
+            if (_dirty && panelOpen && Time.unscaledTime >= _nextAllowedRecalcTime)
             {
                 _dirty = false;
                 _nextAllowedRecalcTime = Time.unscaledTime + 0.12f;
                 Recalculate();
-            }
-        }
-
-        private void OnGUI()
-        {
-            if (_window != null)
-            {
-                _window.Draw();
             }
         }
 
@@ -154,7 +167,7 @@ namespace KSPCopilot.VabTrafficLight
             GameEvents.onEditorPartEvent.Add(OnEditorPartEvent);
             GameEvents.StageManager.OnGUIStageSequenceModified.Add(OnStageChanged);
             GameEvents.StageManager.OnGUIStageAdded.Add(OnStageChangedInt);
-            GameEvents.StageManager.OnGUIStageRemoved.Add(OnStageChangedInt);
+            GameEvents.StageManager.OnGUIStageRemoved.Remove(OnStageChangedInt);
         }
 
         private void UnhookEditorEvents()
@@ -179,48 +192,6 @@ namespace KSPCopilot.VabTrafficLight
         private void MarkDirty()
         {
             _dirty = true;
-        }
-
-        private void SelectBodyByName(string bodyName, bool save)
-        {
-            if (FlightGlobals.Bodies != null && FlightGlobals.Bodies.Count > 0)
-            {
-                CelestialBody found = null;
-                for (int i = 0; i < FlightGlobals.Bodies.Count; i++)
-                {
-                    if (string.Equals(FlightGlobals.Bodies[i].bodyName, bodyName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        found = FlightGlobals.Bodies[i];
-                        break;
-                    }
-                }
-
-                _selectedBody = found ?? FlightGlobals.GetHomeBody() ?? FlightGlobals.Bodies[0];
-            }
-
-            if (save && _selectedBody != null)
-            {
-                CopilotSettings.Instance.SetString(PrefBody, _selectedBody.bodyName, saveImmediately: true);
-            }
-
-            MarkDirty();
-        }
-
-        private void CycleBody(int delta)
-        {
-            if (FlightGlobals.Bodies == null || FlightGlobals.Bodies.Count == 0) return;
-
-            int currentIdx = 0;
-            if (_selectedBody != null)
-            {
-                int idx = FlightGlobals.Bodies.IndexOf(_selectedBody);
-                if (idx >= 0) currentIdx = idx;
-            }
-
-            int nextIdx = (currentIdx + delta + FlightGlobals.Bodies.Count) % FlightGlobals.Bodies.Count;
-            _selectedBody = FlightGlobals.Bodies[nextIdx];
-            CopilotSettings.Instance.SetString(PrefBody, _selectedBody.bodyName, saveImmediately: true);
-            MarkDirty();
         }
 
         private void SelectAltitudePreset(int preset)
@@ -261,24 +232,25 @@ namespace KSPCopilot.VabTrafficLight
                 return;
             }
 
-            CelestialBody body = _selectedBody ?? FlightGlobals.GetHomeBody();
-            double altitudeMeters = ResolveAltitudeMeters(body, _selectedAltitudePreset);
+            // Always sync selected body from shared context
+            _selectedBody = CopilotEditorContext.SelectedBody ?? FlightGlobals.GetHomeBody();
+            double altitudeMeters = ResolveAltitudeMeters(_selectedBody, _selectedAltitudePreset);
             double pressureAtm = 0.0;
             double tempK = 287.0;
             double density = 0.0;
             double gravityMs2 = PhysicsConstants.StandardGravity;
 
-            if (body != null)
+            if (_selectedBody != null)
             {
-                double surfaceG = body.GeeASL * PhysicsConstants.StandardGravity;
-                gravityMs2 = TwrAnalyzer.ComputeGravityAtAltitude(surfaceG, body.Radius, altitudeMeters);
+                double surfaceG = _selectedBody.GeeASL * PhysicsConstants.StandardGravity;
+                gravityMs2 = TwrAnalyzer.ComputeGravityAtAltitude(surfaceG, _selectedBody.Radius, altitudeMeters);
 
-                if (body.atmosphere && altitudeMeters < body.atmosphereDepth)
+                if (_selectedBody.atmosphere && altitudeMeters < _selectedBody.atmosphereDepth)
                 {
-                    double pressureKpa = body.GetPressure(altitudeMeters);
+                    double pressureKpa = _selectedBody.GetPressure(altitudeMeters);
                     pressureAtm = PhysicsConstants.KpaToAtmospheres(pressureKpa);
-                    tempK = body.GetTemperature(altitudeMeters);
-                    density = body.GetDensity(pressureKpa, tempK);
+                    tempK = _selectedBody.GetTemperature(altitudeMeters);
+                    density = _selectedBody.GetDensity(pressureKpa, tempK);
                 }
             }
 
@@ -319,6 +291,7 @@ namespace KSPCopilot.VabTrafficLight
 
             if (_window == null) return;
             _window.SetState(_latestReport, _selectedBody, _selectedAltitudePreset, altitudeMeters, pressureAtm, _config);
+            CopilotEditorContext.RequestLayoutRefresh();
         }
 
         private void ApplySuggestedThrustLimiter()

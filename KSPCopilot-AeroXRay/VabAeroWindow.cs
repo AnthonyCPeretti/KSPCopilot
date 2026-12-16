@@ -43,6 +43,11 @@ namespace KSPCopilot.AeroXRay
             InvalidateLayout();
         }
 
+        public void DrawEmbeddedContents()
+        {
+            DrawContents();
+        }
+
         private void RebuildCachedStrings(VabAeroInspectionReport report)
         {
             if (report == null) return;

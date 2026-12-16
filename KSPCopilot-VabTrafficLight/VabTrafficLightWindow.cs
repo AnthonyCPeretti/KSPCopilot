@@ -8,14 +8,11 @@ namespace KSPCopilot.VabTrafficLight
 {
     internal sealed class VabTrafficLightWindow : CopilotWindowBase
     {
-        private static readonly string[] QuickBodyNames = { "Kerbin", "Mun", "Minmus", "Duna", "Eve" };
         private static readonly string[] AltitudePresetLabels = { "0 km", "10 km", "25 km", "Vac" };
         private static readonly double[] MarginPresets = { 0.0, 5.0, 10.0 };
         private static readonly string[] MarginPresetLabels = { "0%", "+5%", "+10%" };
 
         private readonly Action _onApplySuggestion;
-        private readonly Action<string> _onSelectBody;
-        private readonly Action<int> _onCycleBody;
         private readonly Action<int> _onSelectAltitudePreset;
         private readonly Action<double> _onTargetTwrChanged;
         private readonly Action<double> _onSafetyMarginChanged;
@@ -30,12 +27,13 @@ namespace KSPCopilot.VabTrafficLight
         private string _maxTwrText = string.Empty;
         private string _burnoutTimesText = string.Empty;
         private string _burnoutPostText = string.Empty;
-        private string _bodyInfoText = "Kerbin";
+        private string _pressureText = string.Empty;
         private string _targetTwrText = "1.50";
         private string _effectiveTwrText = "Efetivo: 1.58";
         private string _suggestionLineText = string.Empty;
         private string _applyButtonText = string.Empty;
         private string _alreadyOptimalText = string.Empty;
+        private bool _isOptionalFineTune;
 
         public VabTwrReport CurrentReport { get; set; }
         public CelestialBody SelectedBody { get; set; }
@@ -78,6 +76,11 @@ namespace KSPCopilot.VabTrafficLight
             InvalidateLayout();
         }
 
+        public void DrawEmbeddedContents()
+        {
+            DrawContents();
+        }
+
         private void RebuildCachedStrings()
         {
             VabTwrReport report = CurrentReport;
@@ -108,10 +111,18 @@ namespace KSPCopilot.VabTrafficLight
                 }
 
                 LimiterSuggestion sug = report.Suggestion;
+                _isOptionalFineTune = report.Status == TwrStatus.Green && System.Math.Abs(report.CurrentTwr - report.EffectiveTargetTwr) <= 0.06;
                 if (sug != null && sug.HasSuggestion)
                 {
                     _suggestionLineText = string.Format("Sugestão: {0}  ->  TWR ~{1:F2}", sug.Summary, sug.PredictedTwr);
-                    _applyButtonText = "Aplicar Thrust Limiter no Estágio S" + report.LaunchStageIndex;
+                    if (_isOptionalFineTune)
+                    {
+                        _applyButtonText = "Ajuste fino opcional (S" + report.LaunchStageIndex + ")";
+                    }
+                    else
+                    {
+                        _applyButtonText = "Aplicar Thrust Limiter no Estágio S" + report.LaunchStageIndex;
+                    }
                     _alreadyOptimalText = string.Empty;
                 }
                 else if (sug != null && sug.AlreadyOptimal)
@@ -141,9 +152,9 @@ namespace KSPCopilot.VabTrafficLight
                 }
             }
 
-            _bodyInfoText = SelectedBody != null
-                ? string.Format("{0}  ({1:F2}g | {2:F2} atm)", SelectedBody.bodyName, SelectedBody.GeeASL, SelectedPressureAtm)
-                : "Kerbin";
+            _pressureText = (SelectedBody != null && SelectedBody.atmosphere)
+                ? string.Format("Pressão: {0:F2} atm", SelectedPressureAtm)
+                : string.Empty;
 
             if (Config != null)
             {
@@ -154,8 +165,6 @@ namespace KSPCopilot.VabTrafficLight
 
         public VabTrafficLightWindow(
             Action onApplySuggestion,
-            Action<string> onSelectBody,
-            Action<int> onCycleBody,
             Action<int> onSelectAltitudePreset,
             Action<double> onTargetTwrChanged,
             Action<double> onSafetyMarginChanged,
@@ -163,8 +172,6 @@ namespace KSPCopilot.VabTrafficLight
             : base("vab_traffic_light", "Semáforo Editor — TWR", 320f, 120f, 326f, 100f)
         {
             _onApplySuggestion = onApplySuggestion;
-            _onSelectBody = onSelectBody;
-            _onCycleBody = onCycleBody;
             _onSelectAltitudePreset = onSelectAltitudePreset;
             _onTargetTwrChanged = onTargetTwrChanged;
             _onSafetyMarginChanged = onSafetyMarginChanged;
@@ -283,48 +290,26 @@ namespace KSPCopilot.VabTrafficLight
 
         private void DrawBodyAndAltitudeControls()
         {
-            GUILayout.Label("CORPO CELESTE & ALTITUDE", CopilotTheme.SectionHeaderStyle);
+            if (SelectedBody == null || !SelectedBody.atmosphere) return;
+
+            GUILayout.Label("ALTITUDE & PRESSÃO", CopilotTheme.SectionHeaderStyle);
             GUILayout.BeginVertical(CopilotTheme.CardStyle);
 
-            string activeBodyName = SelectedBody != null ? SelectedBody.bodyName : "Kerbin";
             GUILayout.BeginHorizontal();
-            for (int i = 0; i < QuickBodyNames.Length; i++)
+            GUILayout.Label("Alt:", CopilotTheme.MutedLabelStyle, OptW28);
+            for (int i = 0; i < AltitudePresetLabels.Length; i++)
             {
-                string bName = QuickBodyNames[i];
-                bool selected = string.Equals(activeBodyName, bName, StringComparison.OrdinalIgnoreCase);
-                if (GUILayout.Button(bName, selected ? CopilotTheme.SelectedButtonStyle : CopilotTheme.ButtonStyle))
+                bool selected = SelectedAltitudePreset == i;
+                if (GUILayout.Button(AltitudePresetLabels[i], selected ? CopilotTheme.SelectedButtonStyle : CopilotTheme.ButtonStyle))
                 {
-                    _onSelectBody(bName);
+                    _onSelectAltitudePreset(i);
                 }
             }
             GUILayout.EndHorizontal();
 
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("<", CopilotTheme.ButtonStyle, OptW28))
+            if (!string.IsNullOrEmpty(_pressureText))
             {
-                _onCycleBody(-1);
-            }
-            GUILayout.Label(_bodyInfoText, CopilotTheme.LabelStyle);
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button(">", CopilotTheme.ButtonStyle, OptW28))
-            {
-                _onCycleBody(1);
-            }
-            GUILayout.EndHorizontal();
-
-            if (SelectedBody != null && SelectedBody.atmosphere)
-            {
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("Alt:", CopilotTheme.MutedLabelStyle, OptW28);
-                for (int i = 0; i < AltitudePresetLabels.Length; i++)
-                {
-                    bool selected = SelectedAltitudePreset == i;
-                    if (GUILayout.Button(AltitudePresetLabels[i], selected ? CopilotTheme.SelectedButtonStyle : CopilotTheme.ButtonStyle))
-                    {
-                        _onSelectAltitudePreset(i);
-                    }
-                }
-                GUILayout.EndHorizontal();
+                GUILayout.Label(_pressureText, CopilotTheme.MutedLabelStyle);
             }
 
             GUILayout.EndVertical();
@@ -384,7 +369,8 @@ namespace KSPCopilot.VabTrafficLight
                 GUILayout.Label(_suggestionLineText, CopilotTheme.LabelStyle);
 
                 GUILayout.Space(4f);
-                if (GUILayout.Button(_applyButtonText, CopilotTheme.AccentButtonStyle))
+                GUIStyle buttonStyle = _isOptionalFineTune ? CopilotTheme.ButtonStyle : CopilotTheme.AccentButtonStyle;
+                if (GUILayout.Button(_applyButtonText, buttonStyle))
                 {
                     _onApplySuggestion();
                 }

@@ -15,7 +15,7 @@ namespace KSPCopilot.AeroXRay
     /// e oferece Highlight 3D das Top 3 pecas.
     /// </summary>
     [KSPAddon(KSPAddon.Startup.EditorAny, false)]
-    public sealed class VabAeroInspectorAddon : MonoBehaviour, ICopilotModule
+    public sealed class VabAeroInspectorAddon : MonoBehaviour, ICopilotModule, IEditorTabModule
     {
         private const string ModuleId = "vab_aero_xray";
         private const string PrefVisible = "vab_aero_visible";
@@ -65,6 +65,35 @@ namespace KSPCopilot.AeroXRay
             get { return _cachedStatusBadge; }
         }
 
+        // IEditorTabModule implementation
+        public string TabLabel { get { return "Aero"; } }
+        public int TabOrder { get { return 1; } }
+
+        public void DrawTabContents()
+        {
+            if (_window != null) _window.DrawEmbeddedContents();
+        }
+
+        public void OnSelectedBodyChanged(CelestialBody body)
+        {
+            // No-op for this module
+        }
+
+        public void OnTabActivated()
+        {
+            MarkDirty();
+        }
+
+        public void OnEditorWindowClosed()
+        {
+            if (_highlightEnabled)
+            {
+                _highlightEnabled = false;
+                if (_window != null) _window.HighlightEnabled = false;
+                PartHighlightService.ClearAll();
+            }
+        }
+
         private void Start()
         {
             _window = new VabAeroWindow(ToggleHighlight)
@@ -87,20 +116,12 @@ namespace KSPCopilot.AeroXRay
 
         private void Update()
         {
-            bool shouldRun = IsVisible || _highlightEnabled || CopilotCoreBootstrap.IsHubVisible;
+            bool shouldRun = CopilotEditorContext.IsEditorPanelOpen || _highlightEnabled;
             if (_dirty && shouldRun && Time.unscaledTime >= _nextAllowedInspectTime)
             {
                 _dirty = false;
                 _nextAllowedInspectTime = Time.unscaledTime + 0.15f;
                 RunInspection();
-            }
-        }
-
-        private void OnGUI()
-        {
-            if (_window != null)
-            {
-                _window.Draw();
             }
         }
 
@@ -225,6 +246,7 @@ namespace KSPCopilot.AeroXRay
                 _window.HighlightEnabled = _highlightEnabled;
             }
 
+            CopilotEditorContext.RequestLayoutRefresh();
             ApplyHighlightIfNeeded();
         }
 
@@ -327,8 +349,58 @@ namespace KSPCopilot.AeroXRay
             return false;
         }
 
+        private static bool IsFrontFaceOccludedByStack(Part part, Vector3 forwardAxis)
+        {
+            if (part.attachNodes == null) return false;
+
+            for (int i = 0; i < part.attachNodes.Count; i++)
+            {
+                AttachNode node = part.attachNodes[i];
+                if (node == null || node.nodeType != AttachNode.NodeType.Stack || node.attachedPart == null) continue;
+
+                // Check if the stack node faces forward (dot > 0.65)
+                Vector3 worldDir = part.transform.TransformDirection(node.orientation);
+                if (Vector3.Dot(worldDir, forwardAxis) <= 0.65f) continue;
+
+                // Check the attached part for a matching node pointing back
+                Part attached = node.attachedPart;
+                if (attached.attachNodes == null) continue;
+
+                bool foundMatch = false;
+                for (int j = 0; j < attached.attachNodes.Count; j++)
+                {
+                    AttachNode other = attached.attachNodes[j];
+                    if (other == null || other.nodeType != AttachNode.NodeType.Stack) continue;
+                    if (other.attachedPart != part) continue;
+
+                    // Found matching node pointing back to this part
+                    foundMatch = true;
+                    // If the attached part's node size is >= this part's node size, front face is covered
+                    if (other.size >= node.size)
+                    {
+                        return true;
+                    }
+                    break;
+                }
+
+                // If no matching node found but part is attached, assume covered
+                if (!foundMatch && attached != null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static double EstimateFrontalDragScore(Part part, Vector3 forwardAxis)
         {
+            // Check if front face is occluded by a stack part
+            if (IsFrontFaceOccludedByStack(part, forwardAxis))
+            {
+                return 0.0;
+            }
+
             if (part.DragCubes == null) return 0.0;
 
             // Determina qual face do DragCube (0=XP, 1=XN, 2=YP, 3=YN, 4=ZP, 5=ZN) encara o fluxo frontal
